@@ -581,6 +581,13 @@ mod tests {
     }
 
     #[test]
+    fn hyprland_rules_focus_the_window_an_app_activates() {
+        for rules in [HYPRLAND_RULES, HYPRLAND_LUA_RULES] {
+            assert!(rules.contains("focus_on_activate = true"), "{rules}");
+        }
+    }
+
+    #[test]
     fn a_lua_hyprland_config_requires_the_lua_rules() {
         let config_dir = Path::new(r#"/home/a "b"/.config/nova"#);
         let [Step::Replace { path: rules, contents }, Step::AppendLine { path, line }] =
