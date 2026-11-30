@@ -10,5 +10,11 @@ hl.config({
         -- session locked with nothing to type into. With this, novad's
         -- restarted UI locks again.
         allow_session_lock_restore = true,
+        -- Hyprland ignores an app asking to be focused (xdg-activation), so
+        -- a link opened from another app or from Nova loads in the browser
+        -- but leaves it hidden on another workspace or behind a special
+        -- workspace. With this, Hyprland focuses it, switching workspace
+        -- and closing the special one, as niri does by default.
+        focus_on_activate = true,
     },
 })
