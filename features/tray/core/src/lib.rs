@@ -394,7 +394,11 @@ impl Shared {
             Ok(_) => bus.to_string(),
             Err(_) => name_owner(connection, bus).await.map_err(|e| format!("{bus} has no owner: {e}"))?,
         };
-        if owner != sender && !same_process(connection, &owner, sender).await {
+        if owner != sender
+            && !same_process(connection, &owner, sender)
+                .await
+                .map_err(|e| format!("can't tell whether {bus} is in the sender's process: {e}"))?
+        {
             return Err(format!("{bus} isn't in the sender's process"));
         }
         let address = format!("{bus}{path}");

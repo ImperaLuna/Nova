@@ -136,11 +136,8 @@ pub(crate) async fn process_of(connection: &Connection, name: &str) -> zbus::Res
     reply.body().deserialize()
 }
 
-pub(crate) async fn same_process(connection: &Connection, one: &str, other: &str) -> bool {
-    match (process_of(connection, one).await, process_of(connection, other).await) {
-        (Ok(one), Ok(other)) => one == other,
-        _ => false,
-    }
+pub(crate) async fn same_process(connection: &Connection, one: &str, other: &str) -> zbus::Result<bool> {
+    Ok(process_of(connection, one).await? == process_of(connection, other).await?)
 }
 
 pub(crate) async fn item_text(connection: &Connection, bus: &str, path: &str, name: &str) -> zbus::Result<String> {
