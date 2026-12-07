@@ -394,8 +394,8 @@ impl Shared {
             Ok(_) => bus.to_string(),
             Err(_) => name_owner(connection, bus).await.map_err(|e| format!("{bus} has no owner: {e}"))?,
         };
-        if owner != sender {
-            return Err(format!("{bus} isn't the sender's"));
+        if owner != sender && !same_process(connection, &owner, sender).await {
+            return Err(format!("{bus} isn't in the sender's process"));
         }
         let address = format!("{bus}{path}");
         let mut state = lock(&self.state);
@@ -445,10 +445,7 @@ impl Shared {
         };
         let title = item_text(connection, &owner, path, "Title").await;
         let menu_only = !can_activate(connection, &owner, path).await;
-        let pid = connection
-            .call_method(Some(DBUS_NAME), DBUS_PATH, Some(DBUS_NAME), "GetConnectionUnixProcessID", &(owner.as_str(),))
-            .await
-            .and_then(|reply| reply.body().deserialize::<u32>());
+        let pid = process_of(connection, &owner).await;
         if let Err(e) = &pid {
             if matches!(e, zbus::Error::MethodError(name, ..) if name.as_str() == "org.freedesktop.DBus.Error.NameHasNoOwner")
             {

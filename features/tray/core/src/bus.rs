@@ -129,6 +129,20 @@ pub(crate) async fn name_owner(connection: &Connection, name: &str) -> zbus::Res
     reply.body().deserialize()
 }
 
+pub(crate) async fn process_of(connection: &Connection, name: &str) -> zbus::Result<u32> {
+    let reply = connection
+        .call_method(Some(DBUS_NAME), DBUS_PATH, Some(DBUS_NAME), "GetConnectionUnixProcessID", &(name,))
+        .await?;
+    reply.body().deserialize()
+}
+
+pub(crate) async fn same_process(connection: &Connection, one: &str, other: &str) -> bool {
+    match (process_of(connection, one).await, process_of(connection, other).await) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => false,
+    }
+}
+
 pub(crate) async fn item_text(connection: &Connection, bus: &str, path: &str, name: &str) -> zbus::Result<String> {
     let reply = connection.call_method(Some(bus), path, Some(PROPERTIES), "Get", &(ITEM_INTERFACE, name)).await?;
     let text: String = reply.body().deserialize::<OwnedVariant>()?.try_into()?;
