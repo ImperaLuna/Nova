@@ -268,17 +268,62 @@ fn an_app_with_its_own_item_loses_its_bridged_x11_one() {
     assert_eq!(ids, [":1.steam/StatusNotifierItem", ":1.wine-app/StatusNotifierItem", ":1.xterm/StatusNotifierItem"]);
 }
 
+struct OtherApp(std::process::Child);
+
+impl OtherApp {
+    const NAME: &str = "org.example.OtherApp";
+
+    fn start(fixture: &Fixture) -> Self {
+        let child = std::process::Command::new("dbus-test-tool")
+            .args(["echo", &format!("--name={}", Self::NAME)])
+            .env("DBUS_SESSION_BUS_ADDRESS", &fixture.bus.address)
+            .spawn()
+            .unwrap();
+        let other = Self(child);
+        let connection = fixture.connect();
+        wait_until(WAIT, "the other app to take its name", || {
+            zbus::block_on(name_owner(&connection, Self::NAME)).is_ok()
+        });
+        other
+    }
+}
+
+impl Drop for OtherApp {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[test]
-fn an_app_registers_only_items_on_its_own_connection() {
+fn an_app_registers_only_items_in_its_own_process() {
     let fixture = Fixture::new("not-own");
     let _tray = fixture.tray(None);
-    let other = fixture.connect();
-    let other_name = other.unique_name().unwrap().to_string();
+    let _other = OtherApp::start(&fixture);
     let app = fixture.connect();
-    for service in [format!("{WATCHER_NAME}/Bogus0"), format!("{other_name}/StatusNotifierItem"), other_name.clone()] {
+    let other_unique = zbus::block_on(name_owner(&app, OtherApp::NAME)).unwrap();
+    for service in [OtherApp::NAME.to_string(), format!("{other_unique}/StatusNotifierItem"), other_unique.clone()] {
         assert!(zbus::block_on(register(&app, &service)).is_err(), "{service} is refused");
     }
     assert!(watcher_property::<Vec<String>>(&app, "RegisteredStatusNotifierItems").is_empty());
+}
+
+#[test]
+fn an_app_registers_an_item_on_another_of_its_connections() {
+    let fixture = Fixture::new("own-other-connection");
+    let _tray = fixture.tray(None);
+    let item_connection = fixture.connect();
+    zbus::block_on(item_connection.object_server().at(DEFAULT_ITEM_PATH, item("wine-app", Arc::default()))).unwrap();
+    let item_bus = item_connection.unique_name().unwrap().to_string();
+    let app = fixture.connect();
+    zbus::block_on(register(&app, &item_bus)).unwrap();
+    let items = fixture.next_items();
+    assert_eq!(items[0]["address"], json!(format!("{item_bus}{DEFAULT_ITEM_PATH}")));
+    assert_eq!(items[0]["id"], "wine-app");
+    drop(item_connection);
+    wait_until(WAIT, "the item to go with its connection", || {
+        watcher_property::<Vec<String>>(&app, "RegisteredStatusNotifierItems").is_empty()
+    });
 }
 
 #[test]
