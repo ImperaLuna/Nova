@@ -1,0 +1,88 @@
+name: Cache
+
+# Builds what the NixOS module installs, `.#nova` and `.#nova-ui`, on every
+# push to main and pushes them to the nova-de Cachix cache. A PC whose
+# flake pins this commit then downloads Nova instead of compiling it and
+# its Rust dependencies. CI's own store lives in the GitHub Actions cache
+# (ci.yml), which no PC can read.
+#
+# Once a commit is in the cache, the `cached` branch moves to it. A flake
+# that follows `github:ImperaLuna/Nova/cached` instead of main never pins a
+# commit whose build is still running here, so it always downloads Nova.
+#
+# Only the two packages' closures are pushed, not every crate the build
+# compiled: Cachix leaves out what cache.nixos.org already has, so that is
+# Nova's own binaries and little else. Every crate too would be gigabytes
+# per dependency change, and the cache's garbage collection would then drop
+# older files sooner, Nova Files' among them.
+#
+# Nothing waits for this job: it isn't a required check and doesn't run on
+# pull requests. Run it by hand (workflow_dispatch) to fill the cache for
+# another branch; only a run on main moves `cached`.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Only the newest commit matters, so a newer push cancels an older build.
+concurrency:
+  group: cache-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build into Cachix
+    runs-on: ubuntu-latest
+    # A run with no Actions cache to start from builds every dependency, in
+    # about 50 minutes (ci.yml).
+    timeout-minutes: 90
+    permissions:
+      # To move the `cached` branch. Runs only on main's code.
+      contents: write
+    env:
+      CACHIX_CACHE: nova-de
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same key as ci.yml, so this run starts from the store main's CI
+      # run saved and builds only what changed.
+      - name: cache key
+        id: key
+        run: echo "key=nix-${{ hashFiles('flake.lock', '**/Cargo.lock', '**/Cargo.toml', '**/.cargo/config.toml', '**/*.nix') }}" >>"$GITHUB_OUTPUT"
+      - name: free disk space in the background
+        run: nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL >/dev/null 2>&1 &
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      # Read only: ci.yml's runs on main save the store, this one doesn't.
+      - name: restore the Nix store
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ steps.key.outputs.key }}
+          restore-prefixes-first-match: nix-
+      # Pulls from nova-de too, so a commit already pushed builds nothing.
+      # The push is the step below, of the two packages only.
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: ${{ env.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+      - name: build nova and nova-ui
+        run: nix build -L --out-link "$RUNNER_TEMP/result" .#nova .#nova-ui
+      - name: package size
+        run: nix path-info --size --closure-size --human-readable "$RUNNER_TEMP"/result*
+      - name: push to Cachix
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: cachix push "$CACHIX_CACHE" "$RUNNER_TEMP"/result*
+      - name: move the cached branch to this commit
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/cached" \
+            -f sha="$GITHUB_SHA" -F force=false ||
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref=refs/heads/cached -f sha="$GITHUB_SHA"
