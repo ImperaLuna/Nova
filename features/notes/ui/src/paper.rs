@@ -1,4 +1,3 @@
-use crate::draw::keep_focus;
 use crate::drawer::Drawer;
 use crate::tabs::swatch;
 use crate::tokens::{DOT, DOT_PICKED, FOOT_HEIGHT, SAVE_HEIGHT, SWATCH_WIDTH, TEXT_PAD, TITLE_HEIGHT};
@@ -21,7 +20,14 @@ impl Drawer {
         let Some(note) = notes.notes.iter().find(|note| note.id == id).filter(|_| self.is_bound(id)) else {
             return paper.into_any_element();
         };
-        let text = div().flex_1().min_h_0().w_full().p(TEXT_PAD).child(self.area.clone());
+        let focus = self.area.read(cx).focus_handle();
+        let text = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p(TEXT_PAD)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
+            .child(self.area.clone());
         paper.child(self.title_row(note, cx)).child(text).child(self.foot(notes, note, cx)).into_any_element()
     }
 
@@ -55,13 +61,8 @@ impl Drawer {
             .items_center()
             .gap(PILL_BUTTON_GAP)
             .child(title)
-            .child(pin_button.build(cx, pin).on_mouse_down(MouseButton::Left, keep_focus))
-            .child(
-                RoundButton::new("note-delete", Glyph::TRASH, PILL_BUTTON_SIZE)
-                    .quiet()
-                    .build(cx, delete)
-                    .on_mouse_down(MouseButton::Left, keep_focus),
-            )
+            .child(pin_button.build(cx, pin))
+            .child(RoundButton::new("note-delete", Glyph::TRASH, PILL_BUTTON_SIZE).quiet().build(cx, delete))
             .into_any_element()
     }
 
@@ -86,7 +87,6 @@ impl Drawer {
             .flex()
             .items_center()
             .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, keep_focus)
             .on_click(cx.listener(|drawer, _, _, cx| drawer.save(cx)))
             .child("Save");
         div()
@@ -104,7 +104,7 @@ impl Drawer {
             .text_color(theme.fg_dim())
             .child(div().flex_1().min_w_0().truncate().child(state))
             .children(swatches)
-            .when(!saved, |foot| foot.child(save))
+            .child(save.when(saved, |save| save.invisible()))
             .into_any_element()
     }
 
@@ -121,7 +121,6 @@ impl Drawer {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, keep_focus)
             .on_click(cx.listener(move |drawer, _, _, cx| {
                 drawer.change(Command::ColorNote { id: id.clone(), color }, cx);
             }))

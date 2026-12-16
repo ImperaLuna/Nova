@@ -28,7 +28,8 @@ pub struct Drawer {
     pub(crate) open: bool,
     current: Option<String>,
     bound: Option<String>,
-    tab_count: usize,
+    current_tab: Option<(usize, usize, String)>,
+    pub(crate) reveal_tab: Option<usize>,
     wants: Option<Target>,
     searching: Option<Task<()>>,
     _followed: Vec<Subscription>,
@@ -72,7 +73,8 @@ impl Drawer {
             open: false,
             current: None,
             bound: None,
-            tab_count: 0,
+            current_tab: None,
+            reveal_tab: None,
             wants: None,
             searching: None,
             _followed: followed,
@@ -105,6 +107,7 @@ impl Drawer {
         }
         self.search.update(cx, |field, cx| field.set_text("", cx));
         self.clear_search();
+        self.current = None;
         self.sync(cx);
         self.wants = Some(if self.current.is_some() { Target::Note } else { Target::Search });
         cx.notify();
@@ -128,14 +131,15 @@ impl Drawer {
     fn sync(&mut self, cx: &mut Context<Self>) {
         let notes = self.notes(cx);
         let current = notes.and_then(|notes| notes.current.clone());
-        let tab = notes.zip(current.as_ref()).and_then(|(notes, id)| notes.open.iter().position(|open| open == id));
-        let tab_count = notes.map_or(0, |notes| notes.open.len());
-        if (current != self.current || tab_count != self.tab_count)
-            && let Some(tab) = tab
-        {
-            self.tab_scroll.scroll_to_item(tab);
+        let tab = notes.zip(current.as_ref()).and_then(|(notes, id)| {
+            let at = notes.open.iter().position(|open| open == id)?;
+            let name = notes.notes.iter().find(|note| note.id == *id)?.name.clone();
+            Some((at, notes.open.len(), name))
+        });
+        if tab != self.current_tab || current != self.current {
+            self.reveal_tab = tab.as_ref().map(|(at, _, _)| *at);
+            self.current_tab = tab;
         }
-        self.tab_count = tab_count;
         self.current = current;
         let Some(id) = self.current.clone() else {
             self.bound = None;

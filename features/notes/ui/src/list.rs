@@ -1,4 +1,3 @@
-use crate::draw::keep_focus;
 use crate::drawer::Drawer;
 use crate::rows::{Layout, Row, card_height, list_room, rows};
 use crate::tabs::{dot, shown_name};
@@ -7,7 +6,7 @@ use crate::tokens::{
 };
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, ScrollEvent, SharedString,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, ScrollEvent, SharedString,
     StatefulInteractiveElement, Styled, div, px,
 };
 use nova_look::tokens::{
@@ -96,7 +95,6 @@ impl Drawer {
             .flex()
             .flex_col()
             .gap(CARD_LINE_GAP)
-            .on_mouse_down(MouseButton::Left, keep_focus)
             .on_click(cx.listener(move |drawer, _, _, cx| drawer.pick(&id, cx)))
             .child(name)
             .when(!note.excerpt.is_empty(), |card| card.child(snippet))

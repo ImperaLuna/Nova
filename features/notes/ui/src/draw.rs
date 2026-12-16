@@ -13,7 +13,7 @@ use nova_look::{Glyph, Icon, LookStyled, RoundButton, Theme, bytes};
 use nova_notes_api::NOTE_MAX_BYTES;
 use nova_stage::Stage;
 
-pub(crate) fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut gpui::App) {
+fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut gpui::App) {
     window.prevent_default();
 }
 
@@ -21,6 +21,9 @@ impl Render for Drawer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.open {
             self.place_focus(window, cx);
+        }
+        if self.reveal_tab.is_some() {
+            cx.on_next_frame(window, |drawer, _, cx| drawer.reveal_current_tab(cx));
         }
         let notes = self.notes(cx).cloned();
         let banners = self.banners(notes.as_ref(), cx);
@@ -48,13 +51,15 @@ impl Render for Drawer {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .child(
-                div()
-                    .absolute()
-                    .left(QUICK_SETTINGS_PAD)
-                    .right(QUICK_SETTINGS_PAD)
-                    .top(BAR_GAP)
-                    .bottom(QUICK_SETTINGS_PAD)
-                    .child(column),
+                div().size_full().on_mouse_down(MouseButton::Left, keep_focus).child(
+                    div()
+                        .absolute()
+                        .left(QUICK_SETTINGS_PAD)
+                        .right(QUICK_SETTINGS_PAD)
+                        .top(BAR_GAP)
+                        .bottom(QUICK_SETTINGS_PAD)
+                        .child(column),
+                ),
             )
     }
 }
@@ -79,16 +84,10 @@ impl Drawer {
             .items_center()
             .gap(GAP)
             .child(title)
-            .child(
-                RoundButton::new("notes-new", Glyph::PLUS, PILL_BUTTON_SIZE)
-                    .on(true)
-                    .build(cx, create)
-                    .on_mouse_down(MouseButton::Left, keep_focus),
-            )
+            .child(RoundButton::new("notes-new", Glyph::PLUS, PILL_BUTTON_SIZE).on(true).build(cx, create))
             .child(
                 RoundButton::new("notes-hide", Glyph::RIGHT, PILL_BUTTON_SIZE)
-                    .build(cx, move |_, _, cx| Stage::close(NAME, screen, cx))
-                    .on_mouse_down(MouseButton::Left, keep_focus),
+                    .build(cx, move |_, _, cx| Stage::close(NAME, screen, cx)),
             )
             .into_any_element()
     }
@@ -143,7 +142,6 @@ impl Drawer {
                 .cursor_pointer()
                 .text_color(theme.primary)
                 .font_weight(WEIGHT_TITLE)
-                .on_mouse_down(MouseButton::Left, keep_focus)
                 .on_click(cx.listener(|drawer, _, _, cx| drawer.undo_delete(cx)))
                 .child("Undo");
             let words = div().flex_1().min_w_0().truncate().child(format!("Deleted \"{name}\""));
