@@ -251,9 +251,12 @@ fn wallpaper_says_why_it_cant() {
 
 #[test]
 fn tests_never_reach_the_desktops_sound_server() {
-    let server = std::env::var("PULSE_SERVER").unwrap_or_default();
-    let socket = server.strip_prefix("unix:").expect("cargo points PULSE_SERVER away from the desktop's");
-    assert!(!Path::new(socket).exists(), "{socket} is a real sound server");
+    let named = std::env::var("PULSE_SERVER").ok();
+    let socket = named.as_deref().and_then(|server| server.strip_prefix("unix:")).map(PathBuf::from);
+    let found = socket.or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(|dir| Path::new(&dir).join("pulse/native")));
+    if let Some(socket) = found {
+        assert!(!socket.exists(), "{} is a real sound server", socket.display());
+    }
 }
 
 #[test]

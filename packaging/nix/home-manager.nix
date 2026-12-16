@@ -26,6 +26,7 @@ let
   cfg = config.programs.nova;
   on = features.onIds cfg.features;
   novaFilesOn = lib.elem "nova-files" on;
+  notesOn = lib.elem "notes" on;
   # Nova Files' modes come from its NixOS module (Nova's NixOS module passes
   # the feature's mode on); home-manager can only install the whole app.
   novaFilesBySystem = osConfig.programs.nova-files.enable or false;
@@ -58,7 +59,13 @@ in
     ++ lib.optionals cfg.fonts.enable (import ./fonts.nix { inherit pkgs; })
     # The Nova Files app, unless the system installs it; the session bus
     # finds its D-Bus service in the profile's share/dbus-1/services.
-    ++ lib.optional (novaFilesOn && !novaFilesBySystem) cfg.novaFilesPackage;
+    ++ lib.optional (novaFilesOn && !novaFilesBySystem) cfg.novaFilesPackage
+    ++ lib.optional notesOn (
+      import ./notes-entry.nix {
+        inherit pkgs;
+        nova = cfg.package;
+      }
+    );
     # The fonts the look is drawn in (fonts.nix), which fontconfig finds in
     # the profile once home-manager's fontconfig is on.
     fonts.fontconfig.enable = lib.mkIf cfg.fonts.enable (lib.mkDefault true);
