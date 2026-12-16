@@ -7,6 +7,7 @@ mod launcher;
 mod media;
 mod modules;
 mod network;
+mod notes;
 mod notifications;
 mod nova_files;
 mod peripherals;
@@ -61,6 +62,8 @@ pub struct Args {
     log_dir: PathBuf,
     #[arg(long, default_value_os_t = nova_paths::state_dir())]
     state_dir: PathBuf,
+    #[arg(long)]
+    data_home: Option<PathBuf>,
     #[arg(long)]
     codex_home: Option<PathBuf>,
     #[arg(long)]

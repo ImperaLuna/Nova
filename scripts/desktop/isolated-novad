@@ -7,7 +7,8 @@
 # Only the features named run: the rest
 # would act on the desktop too, like a second wallpaper daemon drawing over
 # the live one's or a second sleep inhibitor. It has its own runtime dir
-# (its socket, covers, frames), feature choices, state and logs, all in a
+# (its socket, covers, frames), feature choices, state, data (soft saved
+# notes, their trash) and logs, all in a
 # temporary folder under $XDG_RUNTIME_DIR that's removed when it stops. It
 # reads the user's config.toml, but none of the AI usage credentials, and
 # has no session bus (DBUS_SESSION_BUS_ADDRESS=disabled:), where it would
@@ -80,7 +81,7 @@ toml_list() { # <id...>
 mkdir -p "$run_dir/nova"
 DBUS_SESSION_BUS_ADDRESS=disabled: "$nova" --socket "$socket" daemon --no-ui \
   --features-dir "$checkout/features" --selection "$run_dir/features.toml" --themes-dir "$checkout/themes" \
-  --log-dir "$run_dir/logs" --state-dir "$run_dir/state" \
+  --log-dir "$run_dir/logs" --state-dir "$run_dir/state" --data-home "$run_dir/share" \
   --codex-home "$run_dir/codex" --claude-credentials "$run_dir/claude/.credentials.json" \
   --claude-desktop-config "$run_dir/claude-desktop/config.json" \
   >"$run_dir/novad.out" 2>&1 &

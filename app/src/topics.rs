@@ -23,6 +23,7 @@ pub const TOPICS: &[Topic] = &[
     nova_network_api::TOPIC,
     nova_bluetooth_api::TOPIC,
     nova_sound_api::TOPIC,
+    nova_notes_api::TOPIC,
 ];
 
 static NAMES: LazyLock<Vec<&'static str>> = LazyLock::new(|| TOPICS.iter().map(|topic| topic.name()).collect());

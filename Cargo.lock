@@ -951,6 +951,7 @@ dependencies = [
  "nova-lock-api",
  "nova-media-api",
  "nova-network-api",
+ "nova-notes-api",
  "nova-notifications-api",
  "nova-paths",
  "nova-peripherals-api",
@@ -1191,6 +1192,36 @@ dependencies = [
 
 [[package]]
 name = "nova-network-api"
+version = "0.1.0"
+dependencies = [
+ "nova-carrier",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nova-notes"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "libc",
+ "md-5",
+ "nova-base",
+ "nova-carrier",
+ "nova-hub",
+ "nova-inotify",
+ "nova-log",
+ "nova-notes-api",
+ "nova-paths",
+ "nova-settings",
+ "nova-test-support",
+ "nova-watch",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nova-notes-api"
 version = "0.1.0"
 dependencies = [
  "nova-carrier",
@@ -1631,6 +1662,8 @@ dependencies = [
  "nova-modules",
  "nova-network",
  "nova-network-api",
+ "nova-notes",
+ "nova-notes-api",
  "nova-notifications",
  "nova-notifications-api",
  "nova-nova-files",

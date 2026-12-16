@@ -30,6 +30,8 @@ impl Novad {
 
     fn start_in(dir: TempDir, selection: &str, ui: &[std::ffi::OsString]) -> Self {
         std::fs::write(dir.join("features.toml"), selection).unwrap();
+        let notes = dir.join("notes").display().to_string();
+        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n")).unwrap();
         let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../features");
         let mut args: Vec<std::ffi::OsString> = vec![
             "nova daemon".into(),
@@ -43,6 +45,8 @@ impl Novad {
             dir.join("config.toml").into(),
             "--state-dir".into(),
             dir.join("state").into(),
+            "--data-home".into(),
+            dir.join("share").into(),
             "--codex-home".into(),
             dir.join("codex").into(),
             "--claude-credentials".into(),
@@ -314,6 +318,8 @@ struct DaemonProcess {
 impl DaemonProcess {
     fn start(name: &str) -> Self {
         let dir = TempDir::new(name);
+        let notes = dir.join("notes").display().to_string();
+        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n")).unwrap();
         let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../features");
         let child = Command::new(env!("CARGO_BIN_EXE_nova"))
             .arg("daemon")
@@ -330,6 +336,8 @@ impl DaemonProcess {
             .arg(dir.join("config.toml"))
             .arg("--state-dir")
             .arg(dir.join("state"))
+            .arg("--data-home")
+            .arg(dir.join("share"))
             .arg("--codex-home")
             .arg(dir.join("codex"))
             .arg("--claude-credentials")

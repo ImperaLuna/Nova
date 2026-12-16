@@ -1,0 +1,48 @@
+# Allowed outside crates:
+# - jiff
+# - libc
+# - md-5
+# - serde
+# - serde_json
+#
+# Allowed workspace crates:
+# - nova-base
+# - nova-hub
+# - nova-inotify
+# - nova-log
+# - nova-notes-api
+# - nova-paths
+# - nova-settings
+# - nova-watch
+
+[package]
+name = "nova-notes"
+description = "Plain text notes: keeps them as they're typed, saves them as .txt, follows those files and trashes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-notes-api.workspace = true
+nova-base.workspace = true
+nova-hub.workspace = true
+nova-inotify.workspace = true
+nova-log.workspace = true
+nova-paths.workspace = true
+nova-settings.workspace = true
+nova-watch.workspace = true
+jiff.workspace = true
+libc.workspace = true
+md-5.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+nova-carrier.workspace = true
+nova-hub = { workspace = true, features = ["test-support"] }
+nova-test-support.workspace = true
+
+[lints]
+workspace = true
