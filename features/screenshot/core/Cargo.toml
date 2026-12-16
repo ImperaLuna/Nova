@@ -1,6 +1,5 @@
 # Allowed outside crates:
 # - jiff
-# - libc
 # - png
 # - serde
 #
@@ -33,7 +32,6 @@ nova-paths.workspace = true
 nova-process.workspace = true
 nova-settings.workspace = true
 jiff.workspace = true
-libc.workspace = true
 png.workspace = true
 serde.workspace = true
 

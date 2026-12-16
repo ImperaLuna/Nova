@@ -1,6 +1,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub mod backoff;
+pub mod files;
 pub mod reply_slot;
 pub mod state_file;
 

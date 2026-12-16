@@ -894,6 +894,7 @@ dependencies = [
 name = "nova-base"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "nova-test-support",
  "serde",
  "serde_json",
@@ -1381,7 +1382,6 @@ name = "nova-screenshot"
 version = "0.1.0"
 dependencies = [
  "jiff",
- "libc",
  "nova-apps",
  "nova-base",
  "nova-carrier",

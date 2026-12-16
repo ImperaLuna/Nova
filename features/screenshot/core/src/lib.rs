@@ -1,3 +1,4 @@
+use nova_base::files::rename_new;
 use nova_base::lock;
 use nova_hub::{ClientId, Hub};
 use nova_log::Logger;
@@ -384,19 +385,6 @@ pub fn place(temporary: &Path, stem: &Path, extension: &str) -> Result<PathBuf, 
             Err(e) => Some(Err(format!("can't save {}: {e}", path.display()))),
         })
         .unwrap_or_else(|| Err("no free file name".into()))
-}
-
-fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = |path: &Path| std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other);
-    let (from, to) = (c(from)?, c(to)?);
-    // SAFETY: both are NUL-terminated paths that live for the whole call.
-    let renamed =
-        unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) };
-    match renamed {
-        0 => Ok(()),
-        _ => Err(std::io::Error::last_os_error()),
-    }
 }
 
 #[cfg(test)]
