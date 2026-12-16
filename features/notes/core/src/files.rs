@@ -20,7 +20,8 @@ pub(crate) fn stem(note: &Note) -> String {
         }
         stem.push(character);
     }
-    match stem.trim_end() {
+    let stem = stem.trim_end();
+    match stem.strip_suffix(EXTENSION).unwrap_or(stem).trim_end() {
         "" => UNNAMED.to_owned(),
         trimmed => trimmed.to_owned(),
     }
@@ -140,6 +141,7 @@ mod tests {
         assert_eq!(named("../../etc/passwd"), "-..-etc-passwd");
         assert_eq!(named(".drafts"), "drafts");
         assert_eq!(named(" .. "), "Note");
+        assert_eq!(named("todo.txt"), "todo");
         assert_eq!(named(""), "Note");
         assert!(named(&"🙂".repeat(100)).len() <= STEM_MAX_BYTES);
     }

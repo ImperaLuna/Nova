@@ -41,7 +41,7 @@ impl Note {
     pub fn name(&self) -> String {
         let title = self.title.trim();
         let name = if title.is_empty() { self.first_line().unwrap_or_default() } else { title };
-        name.chars().take(NAME_MAX_CHARS).collect()
+        name.chars().map(|c| if c.is_control() { ' ' } else { c }).take(NAME_MAX_CHARS).collect()
     }
 
     pub fn is_blank(&self) -> bool {
@@ -124,5 +124,6 @@ mod tests {
         let untitled = note("", "\n  first\nsecond");
         assert_eq!((untitled.name(), untitled.excerpt()), ("first".into(), vec!["second".to_string()]));
         assert_eq!(note("", " \n").name(), "");
+        assert_eq!(note("", "a\tb").name(), "a b", "a name is one plain line");
     }
 }

@@ -10,7 +10,8 @@
 # (its socket, covers, frames), feature choices, state, data (soft saved
 # notes, their trash) and logs, all in a
 # temporary folder under $XDG_RUNTIME_DIR that's removed when it stops. It
-# reads the user's config.toml, but none of the AI usage credentials, and
+# reads the user's config.toml (so `save_note` would write to the real notes
+# folder), but none of the AI usage credentials, and
 # has no session bus (DBUS_SESSION_BUS_ADDRESS=disabled:), where it would
 # queue behind the live Nova for the tray's and notifications' names.
 #

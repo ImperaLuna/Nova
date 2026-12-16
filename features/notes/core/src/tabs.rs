@@ -129,7 +129,12 @@ impl Notes {
     fn trash_hidden(&self, state: &mut State) -> Result<(), String> {
         let Some(deleted) = state.deleted.take() else { return Ok(()) };
         let Some(Kept { note, .. }) = state.notes.get(&deleted.id) else { return Ok(()) };
-        let file = note.file.as_ref().zip(self.folder.as_ref().ok()).and_then(|(file, folder)| file.path_in(folder));
+        let file = note
+            .file
+            .as_ref()
+            .filter(|file| !file.apart)
+            .zip(self.folder.as_ref().ok())
+            .and_then(|(file, folder)| file.path_in(folder));
         let moved = file
             .map_or(Ok(()), |file| trash::put(&self.sources.trash, &file))
             .and_then(|()| trash::put(&self.sources.trash, &self.store.path(&deleted.id)));

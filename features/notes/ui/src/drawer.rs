@@ -228,7 +228,10 @@ impl Drawer {
             self.wants = Some(Target::Title);
             return;
         }
-        Daemon::send(Command::CreateNote, cx);
+        match self.current.clone() {
+            Some(id) => self.then(&id, Command::CreateNote, cx),
+            None => Daemon::send(Command::CreateNote, cx),
+        }
     }
 
     pub(crate) fn pick(&mut self, id: &str, cx: &mut Context<Self>) {

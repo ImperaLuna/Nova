@@ -600,3 +600,16 @@ fn an_untitled_note_keeps_following_when_its_first_line_changes() {
         assert_eq!((fixture.text(&id), fixture.note(&id).saved), (text.to_string(), true));
     }
 }
+
+#[test]
+fn deleting_leaves_a_file_that_stopped_being_the_note_s() {
+    let fixture = Fixture::new("trash-apart");
+    let id = fixture.written("Today", "mine");
+    fixture.notes.save(&id).unwrap();
+    std::fs::write(fixture.file("Today.txt"), b"\xff\xfe theirs").unwrap();
+    fixture.notes.rescan();
+    fixture.notes.delete(&id).unwrap();
+    fixture.notes.trash_deleted().unwrap();
+    assert_eq!(std::fs::read(fixture.file("Today.txt")).unwrap(), b"\xff\xfe theirs");
+    assert!(!fixture.soft_file(&id).exists());
+}
