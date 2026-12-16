@@ -11,12 +11,13 @@ pub struct RoundButton {
     filled: bool,
     size: Pixels,
     on: bool,
+    lit: bool,
     quiet: bool,
 }
 
 impl RoundButton {
     pub fn new(id: impl Into<ElementId>, glyph: Glyph, size: Pixels) -> Self {
-        Self { id: id.into(), glyph, filled: false, size, on: false, quiet: false }
+        Self { id: id.into(), glyph, filled: false, size, on: false, lit: false, quiet: false }
     }
 
     pub fn filled(mut self) -> Self {
@@ -26,6 +27,11 @@ impl RoundButton {
 
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
+        self
+    }
+
+    pub fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
         self
     }
 
@@ -45,6 +51,11 @@ impl RoundButton {
             (false, true) => (None, theme.hover()),
             (false, false) => (Some(theme.surface_raised()), theme.hover()),
         };
+        let ink = match (self.on, self.lit) {
+            (true, _) => theme.on_accent,
+            (false, true) => theme.primary,
+            (false, false) => theme.fg,
+        };
         let button = div()
             .id(self.id)
             .size(self.size)
@@ -55,7 +66,7 @@ impl RoundButton {
             .rounded_full()
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .child(icon.color(if self.on { theme.on_accent } else { theme.fg }))
+            .child(icon.color(ink))
             .on_click(move |event, window, cx| {
                 cx.stop_propagation();
                 clicked(event, window, cx);

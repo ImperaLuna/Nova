@@ -7,6 +7,7 @@ pub struct Editing {
     pub(crate) cursor: usize,
     pub(crate) anchor: usize,
     pub(crate) max_chars: usize,
+    pub(crate) multiline: bool,
 }
 
 impl Editing {
@@ -27,9 +28,13 @@ impl Editing {
 
     pub fn replace(&mut self, range: Range<usize>, new: &str) {
         let range = self.boundary(range.start)..self.boundary(range.end.max(range.start));
-        let kept = self.text.chars().count() - self.text[range.clone()].chars().count();
-        let room = if self.max_chars == 0 { usize::MAX } else { self.max_chars.saturating_sub(kept) };
-        let new: String = new.chars().filter(|character| !character.is_control()).take(room).collect();
+        let room = match self.max_chars {
+            0 => usize::MAX,
+            most => most.saturating_sub(self.text.chars().count() - self.text[range.clone()].chars().count()),
+        };
+        let multiline = self.multiline;
+        let keeps = |character: &char| !character.is_control() || (multiline && matches!(character, '\n' | '\t'));
+        let new: String = new.chars().filter(keeps).take(room).collect();
         self.text.replace_range(range.clone(), &new);
         self.cursor = range.start + new.len();
         self.anchor = self.cursor;
@@ -64,6 +69,17 @@ impl Editing {
             _ => return false,
         }
         true
+    }
+
+    pub(crate) fn word_around(&self, at: usize) -> Range<usize> {
+        let at = self.boundary(at);
+        let Some(here) = self.text[at..].chars().next().filter(|character| *character != '\n') else {
+            return at..at;
+        };
+        let same = |character: &char| *character != '\n' && kind(*character) == kind(here);
+        let before: usize = self.text[..at].chars().rev().take_while(same).map(char::len_utf8).sum();
+        let after: usize = self.text[at..].chars().take_while(same).map(char::len_utf8).sum();
+        at - before..at + after
     }
 
     pub(crate) fn boundary(&self, offset: usize) -> usize {
@@ -115,6 +131,22 @@ impl Editing {
 
     pub(crate) fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
         self.offset_at_utf16(range.start)..self.offset_at_utf16(range.end)
+    }
+}
+
+#[derive(PartialEq)]
+enum Kind {
+    Word,
+    Space,
+    Mark,
+}
+
+fn kind(character: char) -> Kind {
+    match character {
+        '_' => Kind::Word,
+        _ if character.is_alphanumeric() => Kind::Word,
+        _ if character.is_whitespace() => Kind::Space,
+        _ => Kind::Mark,
     }
 }
 
@@ -218,5 +250,20 @@ mod tests {
         assert_eq!(field.utf16_at(field.text().len()), 4);
         assert_eq!(field.range_from_utf16(&(1..3)), 1..5);
         assert_eq!(field.range_from_utf16(&(3..99)), 5..8);
+    }
+
+    #[test]
+    fn several_lines_keep_breaks_and_tabs_and_no_other_control_character() {
+        let mut text = Editing { multiline: true, ..Editing::default() };
+        text.replace(0..0, "a\nb\tc\u{7}\r");
+        assert_eq!(text.text(), "a\nb\tc");
+    }
+
+    #[test]
+    fn a_double_click_takes_the_word_under_it() {
+        let text = editing("say héllo_1, then");
+        assert_eq!(&text.text()[text.word_around(6)], "héllo_1");
+        assert_eq!(&text.text()[text.word_around(3)], " ");
+        assert_eq!(text.word_around(text.text().len()), text.text().len()..text.text().len());
     }
 }
