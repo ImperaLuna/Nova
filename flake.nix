@@ -332,7 +332,7 @@
             let
               features = import ./packaging/nix/features.nix { inherit (pkgs) lib; };
               evalWith =
-                videoDrivers:
+                videoDrivers: extraModules:
                 (nixpkgs.lib.nixosSystem {
                   inherit (pkgs.stdenv.hostPlatform) system;
                   modules = [
@@ -357,8 +357,13 @@
                         novaFilesPackage = pkgs.runCommand "nova-files-stand-in" { } "mkdir $out";
                       };
                     }
-                  ];
+                  ]
+                  ++ extraModules;
                 }).config;
+              hasNotesEntry =
+                config:
+                pkgs.lib.any (package: package.name == "nova-notes-entry") config.environment.systemPackages;
+              withoutNotes = evalWith [ ] [ { programs.nova.features.notes.enable = pkgs.lib.mkForce false; } ];
               report =
                 config:
                 let
@@ -367,6 +372,9 @@
                 assert pkgs.lib.all (features.isOn selection) (builtins.attrValues features.manifests);
                 assert !(selection ? ui);
                 assert pkgs.lib.elem config.programs.nova.uiPackage config.environment.systemPackages;
+                # The launcher's Notes entry, only while Notes is on.
+                assert hasNotesEntry config;
+                assert !hasNotesEntry withoutNotes;
                 # The look's fonts, on by default.
                 assert pkgs.lib.all (font: pkgs.lib.elem font config.fonts.packages) (
                   import ./packaging/nix/fonts.nix { inherit pkgs; }
@@ -386,7 +394,7 @@
                 pkgs.lib.concatLines (map (package: package.name) config.environment.systemPackages);
             in
             pkgs.writeText "nova-nix-modules" (
-              report (evalWith [ "nvidia" ]) + report (evalWith [ "modesetting" ])
+              report (evalWith [ "nvidia" ] [ ]) + report (evalWith [ "modesetting" ] [ ])
             );
 
           # install.sh: shellcheck, and a run against a fake release.
