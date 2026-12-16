@@ -246,6 +246,13 @@ fn wallpaper_says_why_it_cant() {
 }
 
 #[test]
+fn tests_never_reach_the_desktops_sound_server() {
+    let server = std::env::var("PULSE_SERVER").unwrap_or_default();
+    let socket = server.strip_prefix("unix:").expect("cargo points PULSE_SERVER away from the desktop's");
+    assert!(!Path::new(socket).exists(), "{socket} is a real sound server");
+}
+
+#[test]
 fn volume_reaches_the_ui_quietly() {
     let novad = Novad::start("volume");
     let ui = UnixStream::connect(novad.dir.join("novad.sock")).unwrap();
