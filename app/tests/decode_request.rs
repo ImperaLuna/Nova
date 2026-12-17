@@ -267,6 +267,39 @@ fn wallpaper_request() -> impl Strategy<Value = nova_carrier::Request<nova_wallp
     (proptest::option::of(any::<u64>()), command).prop_map(|(id, command)| nova_carrier::Request { id, command })
 }
 
+fn notes_request() -> impl Strategy<Value = nova_carrier::Request<nova_notes_api::Command>> {
+    use nova_notes_api::{Command, NoteEdit, Piece};
+    let piece = prop_oneof![Just(Piece::Whole), Just(Piece::First), Just(Piece::Middle), Just(Piece::Last)];
+    let edit = (".*", any::<u64>(), any::<(u32, u32)>(), any::<String>(), piece, any::<bool>()).prop_map(
+        |(id, revision, (start, end), insert, piece, apart)| NoteEdit {
+            id,
+            revision,
+            start,
+            end,
+            insert,
+            piece,
+            apart,
+        },
+    );
+    let command = prop_oneof![
+        Just(Command::CreateNote),
+        ".*".prop_map(|id| Command::OpenNote { id }),
+        ".*".prop_map(|id| Command::CloseNote { id }),
+        ".*".prop_map(|id| Command::ReadNote { id }),
+        edit.prop_map(Command::EditNote),
+        (".*", ".*").prop_map(|(id, title)| Command::TitleNote { id, title }),
+        (".*", any::<bool>()).prop_map(|(id, pinned)| Command::PinNote { id, pinned }),
+        (".*", any::<u8>()).prop_map(|(id, color)| Command::ColorNote { id, color }),
+        (".*", any::<u32>()).prop_map(|(id, at)| Command::NoteCursor { id, at }),
+        ".*".prop_map(|id| Command::SaveNote { id }),
+        ".*".prop_map(|id| Command::DeleteNote { id }),
+        Just(Command::UndoDeleteNote),
+        Just(Command::TrashDeletedNote),
+        ".*".prop_map(|query| Command::SearchNotes { query }),
+    ];
+    (proptest::option::of(any::<u64>()), command).prop_map(|(id, command)| nova_carrier::Request { id, command })
+}
+
 fn pairing_answer() -> impl Strategy<Value = nova_bluetooth_api::PairingAnswer> {
     use nova_bluetooth_api::PairingAnswer;
     prop_oneof![Just(PairingAnswer::Accept), Just(PairingAnswer::Reject), ".*".prop_map(PairingAnswer::Code)]
@@ -373,6 +406,31 @@ proptest! {
     fn every_network_request_round_trips(request in network_request()) {
         let line = encode(&request).unwrap();
         prop_assert_eq!(nova_carrier::decode_request(&line), Ok(request));
+    }
+
+    #[test]
+    fn every_notes_request_round_trips(request in notes_request()) {
+        let line = encode(&request).unwrap();
+        prop_assert_eq!(nova_carrier::decode_request(&line), Ok(request));
+    }
+
+    #[test]
+    fn bad_notes_requests_are_refused(request in notes_request(), key in any::<String>(), value in json()) {
+        prop_assume!(!LINE_FIELDS.contains(&key.as_str()));
+        let decode = |line: &str| nova_carrier::decode_request::<nova_notes_api::Command>(line);
+        let fields: Map<String, Value> = serde_json::from_str(&encode(&request).unwrap()).unwrap();
+        if let Some(Value::Object(args)) = fields.get("args")
+            && !args.contains_key(&key)
+        {
+            let mut args = args.clone();
+            args.insert(key.clone(), value.clone());
+            let mut extra = fields.clone();
+            extra.insert("args".into(), Value::Object(args));
+            prop_assert!(decode(&Value::Object(extra).to_string()).is_err());
+        }
+        let mut extra = fields;
+        extra.insert(key, value);
+        prop_assert!(decode(&Value::Object(extra).to_string()).is_err());
     }
 
     #[test]

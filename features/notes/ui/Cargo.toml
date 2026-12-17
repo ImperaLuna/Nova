@@ -1,0 +1,36 @@
+# nova-notes-ui
+#
+# What Notes draws, with GPUI: the drawer on the right edge with its tabs,
+# the list and the note in view, and the notebook that keeps what's typed
+# in step with novad.
+#
+# Allowed outside crates:
+# - gpui
+# - jiff
+#
+# Allowed workspace crates:
+# - nova-look
+# - nova-notes-api
+# - nova-stage
+# - nova-ui-client
+
+[package]
+name = "nova-notes-ui"
+description = "Notes' UI for the GPUI program: the drawer with tabs, the list and the plain text editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+workspace = "../../../app-ui"
+
+[dependencies]
+gpui.workspace = true
+jiff.workspace = true
+nova-look.workspace = true
+nova-notes-api.workspace = true
+nova-stage.workspace = true
+nova-ui-client.workspace = true
+
+[lints]
+workspace = true

@@ -40,6 +40,7 @@ fn wire_format() {
         network_lines(),
         bluetooth_lines(),
         sound_lines(),
+        notes_lines(),
     ];
     let all: String = lines.into_iter().flatten().map(Result::unwrap).collect();
     assert!(all.lines().all(|l| l.starts_with(r#"{"v":2,"#)));
@@ -292,6 +293,55 @@ fn sound_lines() -> Vec<serde_json::Result<String>> {
         }),
         encode(nova_carrier::Request { id: Some(26), command: Command::UseSoundOutput { id: 61 } }),
         encode(nova_carrier::Request { id: Some(27), command: Command::UseSoundInput { id: 53 } }),
+    ]
+}
+
+fn notes_lines() -> Vec<serde_json::Result<String>> {
+    use nova_notes_api::{Command, DeletedNote, EditedNote, NoteEdit, NoteSummary, NoteText, Notes, Piece};
+    let id = || "18a1c0de5e1f0a3b".to_string();
+    let request = |command: Command| encode(Request { id: None, command });
+    let edit =
+        NoteEdit { id: id(), revision: 4, start: 3, end: 5, insert: "Wed".into(), piece: Piece::Whole, apart: false };
+    let summary = NoteSummary {
+        id: id(),
+        title: "Today".into(),
+        name: "Today".into(),
+        excerpt: vec!["Book the train".into()],
+        pinned: true,
+        color: 1,
+        changed: 1_797_460_842,
+        revision: 5,
+        saved: true,
+        file: Some("Today.txt".into()),
+    };
+    let notes = Notes {
+        notes: vec![summary],
+        open: vec![id()],
+        current: Some(id()),
+        deleted: Some(DeletedNote { id: "18a1c0de5e1f0a3c".into(), name: "Groceries".into() }),
+        problem: Some("Cannot write to ~/Documents/Notes".into()),
+    };
+    let text = NoteText { text: "Book the train\n".into(), revision: 5, saved: true, cursor: 14 };
+    vec![
+        request(Command::CreateNote),
+        request(Command::OpenNote { id: id() }),
+        request(Command::CloseNote { id: id() }),
+        request(Command::ReadNote { id: id() }),
+        request(Command::EditNote(edit.clone())),
+        request(Command::EditNote(NoteEdit { piece: Piece::First, apart: true, ..edit })),
+        request(Command::TitleNote { id: id(), title: "Today".into() }),
+        request(Command::PinNote { id: id(), pinned: true }),
+        request(Command::ColorNote { id: id(), color: 2 }),
+        request(Command::NoteCursor { id: id(), at: 14 }),
+        request(Command::SaveNote { id: id() }),
+        request(Command::DeleteNote { id: id() }),
+        request(Command::UndoDeleteNote),
+        request(Command::TrashDeletedNote),
+        request(Command::SearchNotes { query: "train".into() }),
+        encode(Request { id: None, command: nova_bar_api::Command::Toggle { panel: Panel::Notes } }),
+        encode(nova_notes_api::Event::Notes(notes)),
+        encode(Response { id: 7, outcome: Outcome::Result(serde_json::to_value(EditedNote { revision: 5 }).unwrap()) }),
+        encode(Response { id: 8, outcome: Outcome::Result(serde_json::to_value(text).unwrap()) }),
     ]
 }
 

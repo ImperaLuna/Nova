@@ -1,4 +1,5 @@
 use nova_ai_usage::AiUsageConfig;
+use nova_notes::NotesConfig;
 use nova_recording::RecordingConfig;
 use nova_screenshot::ScreenshotConfig;
 use nova_theme::ThemeChoice;
@@ -21,6 +22,8 @@ pub struct Config {
     pub quick_settings: QuickSettingsConfig,
     #[serde(default)]
     pub wallpaper: WallpaperConfig,
+    #[serde(default)]
+    pub notes: NotesConfig,
     #[serde(default, rename = "files")]
     _files: Option<serde::de::IgnoredAny>,
 }
@@ -68,6 +71,14 @@ mod tests {
     }
 
     #[test]
+    fn the_notes_folder_must_be_absolute() {
+        let folder = |text: &str| toml::from_str::<Config>(text).unwrap().notes.folder();
+        assert!(folder("").unwrap().ends_with("Notes"));
+        assert_eq!(folder("[notes]\nfolder = \"/data/notes\""), Ok(PathBuf::from("/data/notes")));
+        assert!(folder("[notes]\nfolder = \"Notes\"").unwrap_err().contains("[notes]"));
+    }
+
+    #[test]
     fn wallpapers_are_unset_unless_configured() {
         assert_eq!(toml::from_str::<Config>("").unwrap().wallpaper, WallpaperConfig::default());
         let text = "[wallpaper]\npath = \"~/a.jpg\"\n[wallpaper.outputs]\nDP-2 = \"/b.png\"";
@@ -88,6 +99,7 @@ mod tests {
         let config: Config = toml::from_str(include_str!("../../packaging/config.example.toml")).unwrap();
         assert_eq!(config.quick_settings.name.as_deref(), Some("Luna"));
         assert_ne!(config.wallpaper, WallpaperConfig::default());
+        assert_ne!(config.notes, NotesConfig::default());
         assert!(config.screenshot.folder().is_ok() && config.recording.folder().is_ok());
     }
 

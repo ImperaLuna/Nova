@@ -84,6 +84,8 @@ tokens! {
     SEGMENT_HEIGHT: px = 30.0;
     CARET_WIDTH: px = 2.0;
     COMPOSING_UNDERLINE: px = 1.0;
+    TEXT_SELECTION_OPACITY: ratio = 0.4;
+    SELECTED_BREAK_WIDTH: px = 5.0;
     APP_ICON_SIZE: px = 30.0;
     LETTER_TILE_RADIUS: px = 9.0;
     LETTER_SCALE: ratio = 0.47;

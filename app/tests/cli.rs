@@ -30,6 +30,8 @@ impl Novad {
 
     fn start_in(dir: TempDir, selection: &str, ui: &[std::ffi::OsString]) -> Self {
         std::fs::write(dir.join("features.toml"), selection).unwrap();
+        let notes = dir.join("notes").display().to_string();
+        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n")).unwrap();
         let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../features");
         let mut args: Vec<std::ffi::OsString> = vec![
             "nova daemon".into(),
@@ -43,6 +45,8 @@ impl Novad {
             dir.join("config.toml").into(),
             "--state-dir".into(),
             dir.join("state").into(),
+            "--data-home".into(),
+            dir.join("share").into(),
             "--codex-home".into(),
             dir.join("codex").into(),
             "--claude-credentials".into(),
@@ -246,6 +250,16 @@ fn wallpaper_says_why_it_cant() {
 }
 
 #[test]
+fn tests_never_reach_the_desktops_sound_server() {
+    let named = std::env::var("PULSE_SERVER").ok();
+    let socket = named.as_deref().and_then(|server| server.strip_prefix("unix:")).map(PathBuf::from);
+    let found = socket.or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(|dir| Path::new(&dir).join("pulse/native")));
+    if let Some(socket) = found {
+        assert!(!socket.exists(), "{} is a real sound server", socket.display());
+    }
+}
+
+#[test]
 fn volume_reaches_the_ui_quietly() {
     let novad = Novad::start("volume");
     let ui = UnixStream::connect(novad.dir.join("novad.sock")).unwrap();
@@ -307,6 +321,8 @@ struct DaemonProcess {
 impl DaemonProcess {
     fn start(name: &str) -> Self {
         let dir = TempDir::new(name);
+        let notes = dir.join("notes").display().to_string();
+        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n")).unwrap();
         let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../features");
         let child = Command::new(env!("CARGO_BIN_EXE_nova"))
             .arg("daemon")
@@ -323,6 +339,8 @@ impl DaemonProcess {
             .arg(dir.join("config.toml"))
             .arg("--state-dir")
             .arg(dir.join("state"))
+            .arg("--data-home")
+            .arg(dir.join("share"))
             .arg("--codex-home")
             .arg(dir.join("codex"))
             .arg("--claude-credentials")

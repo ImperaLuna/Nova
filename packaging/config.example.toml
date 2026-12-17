@@ -13,6 +13,9 @@ folder = "~/Pictures/Screenshots"
 [recording]
 folder = "~/Videos/Recordings"
 
+[notes]
+folder = "~/Documents/Notes"
+
 [quick-settings]
 name = "Luna"
 

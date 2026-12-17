@@ -88,6 +88,7 @@ fn register_features(cx: &mut App) {
     nova_media_ui::register(cx);
     nova_microphone_ui::register(cx);
     nova_network_ui::register(cx);
+    nova_notes_ui::register(cx);
     nova_notifications_ui::register(cx);
     nova_peripherals_ui::register(cx);
     nova_power_ui::register(cx);

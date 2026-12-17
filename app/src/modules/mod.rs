@@ -1,6 +1,6 @@
 use crate::config::Config;
 use crate::{
-    ai_usage, bluetooth, features, launcher, media, network, notifications, nova_files, peripherals, recording,
+    ai_usage, bluetooth, features, launcher, media, network, notes, notifications, nova_files, peripherals, recording,
     resources, screenshot, session_lock, sound, tray, wallpaper, x11_tray,
 };
 use nova_apps::AppIndex;
@@ -74,6 +74,7 @@ nova_modules::modules! {
         media: media::Media,
         peripherals: peripherals::Peripherals,
         network: network::Network,
+        notes: notes::Notes,
         bluetooth: bluetooth::Bluetooth,
         x11_tray: x11_tray::X11Tray,
         nova_files: nova_files::NovaFiles,
