@@ -441,6 +441,22 @@ fn a_file_deleted_elsewhere_leaves_the_note_soft_saved() {
 }
 
 #[test]
+fn a_name_freed_elsewhere_and_saved_again_belongs_to_one_note() {
+    let fixture = Fixture::new("name-reused");
+    let first = fixture.written("Todo", "first");
+    fixture.notes.save(&first).unwrap();
+    std::fs::remove_file(fixture.file("Todo.txt")).unwrap();
+    let second = fixture.written("Todo", "second");
+    fixture.notes.save(&second).unwrap();
+    fixture.notes.rescan();
+    assert_eq!((fixture.text(&first), fixture.note(&first).file), ("first".into(), None));
+    assert_eq!(fixture.note(&second).file.as_deref(), Some("Todo.txt"));
+    fixture.notes.delete(&first).unwrap();
+    fixture.notes.trash_deleted().unwrap();
+    assert_eq!(fixture.file_text("Todo.txt"), "second");
+}
+
+#[test]
 fn a_file_that_is_no_text_is_never_loaded_or_replaced() {
     let fixture = Fixture::new("foreign");
     let id = fixture.written("Today", "text");

@@ -10,7 +10,7 @@ mod tests;
 mod trash;
 
 use edit::{Edited, Unfinished};
-use note::{Kept, Note};
+use note::{Kept, Note, SavedAs};
 use nova_base::lock;
 use nova_hub::{ClientId, Hub};
 use nova_log::Logger;
@@ -266,8 +266,10 @@ impl Notes {
         });
         let result = saved.and_then(|file| {
             state.problems.saving = None;
+            let stale = others_naming(&state, id, &file);
             note.file = Some(file);
-            self.commit(&mut state, note)
+            self.commit(&mut state, note)?;
+            stale.into_iter().try_for_each(|note| self.commit(&mut state, note))
         });
         if let Err(problem) = &result
             && state.problems.keeping.is_none()
@@ -291,6 +293,16 @@ impl Notes {
             .map(|kept| kept.note.id.clone())
             .collect())
     }
+}
+
+fn others_naming(state: &State, owner: &str, placed: &SavedAs) -> Vec<Note> {
+    let names_it = |file: &SavedAs| file.folder == placed.folder && file.name == placed.name;
+    state
+        .notes
+        .values()
+        .filter(|kept| kept.note.id != owner && kept.note.file.as_ref().is_some_and(names_it))
+        .map(|kept| Note { file: None, ..kept.note.clone() })
+        .collect()
 }
 
 fn ordered(state: &State) -> Vec<&Kept> {
