@@ -14,7 +14,7 @@ macro_rules! tokens {
 }
 
 tokens! {
-    WIDTH: px = 368.0;
+    WIDTH: px = 480.0;
     HEAD_HEIGHT: px = 36.0;
     SEARCH_HEIGHT: px = 34.0;
     TAB_HEIGHT: px = 30.0;
