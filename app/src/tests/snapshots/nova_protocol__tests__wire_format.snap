@@ -135,3 +135,22 @@ expression: all
 {"v":2,"id":28,"cmd":"set_sound_level","args":{"of":"output","id":52,"volume":0.7}}
 {"v":2,"id":26,"cmd":"use_sound_output","args":{"id":61}}
 {"v":2,"id":27,"cmd":"use_sound_input","args":{"id":53}}
+{"v":2,"cmd":"create_note"}
+{"v":2,"cmd":"open_note","args":{"id":"18a1c0de5e1f0a3b"}}
+{"v":2,"cmd":"close_note","args":{"id":"18a1c0de5e1f0a3b"}}
+{"v":2,"cmd":"read_note","args":{"id":"18a1c0de5e1f0a3b"}}
+{"v":2,"cmd":"edit_note","args":{"id":"18a1c0de5e1f0a3b","revision":4,"start":3,"end":5,"insert":"Wed"}}
+{"v":2,"cmd":"edit_note","args":{"id":"18a1c0de5e1f0a3b","revision":4,"start":3,"end":5,"insert":"Wed","piece":"first","apart":true}}
+{"v":2,"cmd":"title_note","args":{"id":"18a1c0de5e1f0a3b","title":"Today"}}
+{"v":2,"cmd":"pin_note","args":{"id":"18a1c0de5e1f0a3b","pinned":true}}
+{"v":2,"cmd":"color_note","args":{"id":"18a1c0de5e1f0a3b","color":2}}
+{"v":2,"cmd":"note_cursor","args":{"id":"18a1c0de5e1f0a3b","at":14}}
+{"v":2,"cmd":"save_note","args":{"id":"18a1c0de5e1f0a3b"}}
+{"v":2,"cmd":"delete_note","args":{"id":"18a1c0de5e1f0a3b"}}
+{"v":2,"cmd":"undo_delete_note"}
+{"v":2,"cmd":"trash_deleted_note"}
+{"v":2,"cmd":"search_notes","args":{"query":"train"}}
+{"v":2,"cmd":"toggle","args":{"panel":"notes"}}
+{"v":2,"event":"notes","data":{"notes":[{"id":"18a1c0de5e1f0a3b","title":"Today","name":"Today","excerpt":["Book the train"],"pinned":true,"color":1,"changed":1797460842,"revision":5,"saved":true,"file":"Today.txt"}],"open":["18a1c0de5e1f0a3b"],"current":"18a1c0de5e1f0a3b","deleted":{"id":"18a1c0de5e1f0a3c","name":"Groceries"},"problem":"Cannot write to ~/Documents/Notes"}}
+{"v":2,"id":7,"result":{"revision":5}}
+{"v":2,"id":8,"result":{"cursor":14,"revision":5,"saved":true,"text":"Book the train\n"}}

@@ -35,6 +35,7 @@
 # - nova-media-ui
 # - nova-microphone-ui
 # - nova-network-ui
+# - nova-notes-ui
 # - nova-notifications-ui
 # - nova-peripherals-ui
 # - nova-power-ui
@@ -77,6 +78,7 @@ nova-look.workspace = true
 nova-media-ui.workspace = true
 nova-microphone-ui.workspace = true
 nova-network-ui.workspace = true
+nova-notes-ui.workspace = true
 nova-notifications-ui.workspace = true
 nova-peripherals-ui.workspace = true
 nova-power-ui.workspace = true
@@ -162,6 +164,7 @@ nova-lock-ui = { path = "../features/lock/ui" }
 nova-media-ui = { path = "../features/media/ui" }
 nova-microphone-ui = { path = "../features/microphone/ui" }
 nova-network-ui = { path = "../features/network/ui" }
+nova-notes-ui = { path = "../features/notes/ui" }
 nova-notifications-ui = { path = "../features/notifications/ui" }
 nova-peripherals-ui = { path = "../features/peripherals/ui" }
 nova-power-ui = { path = "../features/power/ui" }
@@ -188,6 +191,7 @@ nova-lock-api = { path = "../features/lock/api" }
 nova-media-api = { path = "../features/media/api" }
 nova-network-api = { path = "../features/network/api" }
 nova-nova-files-api = { path = "../features/nova-files/api" }
+nova-notes-api = { path = "../features/notes/api" }
 nova-notifications-api = { path = "../features/notifications/api" }
 nova-peripherals-api = { path = "../features/peripherals/api" }
 nova-power-api = { path = "../features/power/api" }

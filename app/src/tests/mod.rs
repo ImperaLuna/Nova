@@ -253,6 +253,7 @@ fn test_modules(dir: &Path, icons: &Arc<Icons>) -> modules::Sources {
             connect_limit: nova_bluetooth::CONNECT_LIMIT,
             audio_wait: nova_bluetooth::AUDIO_WAIT,
         },
+        notes: nova_notes::Sources::new(&dir.join("state"), &dir.join("share"), Some(dir.to_owned())),
         x11_tray: nova_session_bus::Bus::Address(format!("unix:path={}", dir.join("bus").display())),
         session_lock: dir.to_owned(),
         screenshots: dir.to_owned(),

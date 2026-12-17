@@ -47,6 +47,8 @@
 # - nova-modules
 # - nova-network
 # - nova-network-api
+# - nova-notes
+# - nova-notes-api
 # - nova-notifications
 # - nova-notifications-api
 # - nova-nova-files
@@ -117,6 +119,8 @@ nova-media.workspace = true
 nova-media-api.workspace = true
 nova-network.workspace = true
 nova-network-api.workspace = true
+nova-notes.workspace = true
+nova-notes-api.workspace = true
 nova-notifications.workspace = true
 nova-notifications-api.workspace = true
 nova-nova-files.workspace = true

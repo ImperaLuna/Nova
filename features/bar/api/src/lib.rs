@@ -59,10 +59,12 @@ pub enum Panel {
     Media,
     /// The wallpaper carousel.
     Wallpaper,
+    /// The notes drawer on the right edge, which no pill opens.
+    Notes,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 7] = [
+    pub const ALL: [Panel; 8] = [
         Panel::AiUsage,
         Panel::Power,
         Panel::QuickSettings,
@@ -70,6 +72,7 @@ impl Panel {
         Panel::Tray,
         Panel::Media,
         Panel::Wallpaper,
+        Panel::Notes,
     ];
 
     /// Its name on the wire and on the command line, which is also its
@@ -83,6 +86,7 @@ impl Panel {
             Panel::Tray => "tray",
             Panel::Media => "media",
             Panel::Wallpaper => "wallpaper",
+            Panel::Notes => "notes",
         }
     }
 }

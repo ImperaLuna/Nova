@@ -1,0 +1,10 @@
+id = "notes"
+name = "Notes"
+description = "Plain text notes in a drawer on the right edge, from the launcher or `nova toggle notes` (bind it to Super+N). They're kept as you type; Save writes a .txt."
+default = true
+daemon = "notes"
+
+[[slot]]
+host = "stage.panels"
+view = "notes.panel"
+order = 35

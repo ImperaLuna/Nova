@@ -147,6 +147,7 @@ pub enum Sent {
     Lock(nova_lock_api::Event),
     Media(nova_media_api::Event),
     Network(nova_network_api::Event),
+    Notes(nova_notes_api::Event),
     Notifications(nova_notifications_api::Event),
     Peripherals(nova_peripherals_api::Event),
     Recording(nova_recording_api::Event),

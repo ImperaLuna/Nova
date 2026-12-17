@@ -42,6 +42,7 @@ enum IpcCommand {
     Lock(nova_lock_api::Command),
     Media(nova_media_api::Command),
     Network(nova_network_api::Command),
+    Notes(nova_notes_api::Command),
     Notifications(nova_notifications_api::Command),
     Power(nova_power_api::Command),
     Recording(nova_recording_api::Command),
@@ -73,6 +74,8 @@ fn parse(name: &str, args: Option<&str>) -> Result<IpcCommand, String> {
         serde_json::from_value(request).map(IpcCommand::Media)
     } else if tagged_names_of::<nova_network_api::Command>("cmd").contains(&name) {
         serde_json::from_value(request).map(IpcCommand::Network)
+    } else if tagged_names_of::<nova_notes_api::Command>("cmd").contains(&name) {
+        serde_json::from_value(request).map(IpcCommand::Notes)
     } else if tagged_names_of::<nova_notifications_api::Command>("cmd").contains(&name) {
         serde_json::from_value(request).map(IpcCommand::Notifications)
     } else if tagged_names_of::<nova_power_api::Command>("cmd").contains(&name) {
@@ -131,6 +134,8 @@ mod tests {
             parse("dismiss_notification", Some(r#"{"id": 7}"#)),
             Ok(IpcCommand::Notifications(nova_notifications_api::Command::DismissNotification { id: 7 }))
         );
+        assert_eq!(parse("create_note", None), Ok(IpcCommand::Notes(nova_notes_api::Command::CreateNote)));
+        assert!(parse("open_note", Some(r#"{"id": "1", "extra": 1}"#)).is_err());
         assert!(parse("end_app", Some(r#"{"key": "x", "extra": 1}"#)).is_err());
         assert_eq!(parse("lock", None), Ok(IpcCommand::Lock(nova_lock_api::Command::Lock)));
         assert_eq!(

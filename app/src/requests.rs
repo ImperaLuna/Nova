@@ -22,6 +22,7 @@ pub fn router() -> Router<Daemon> {
         .route::<nova_lock_api::Command>(crate::session_lock::answer, |_, _, _| {})
         .route::<nova_media_api::Command>(crate::media::answer, |_, _, _| {})
         .route::<nova_network_api::Command>(crate::network::answer, |_, _, _| {})
+        .route::<nova_notes_api::Command>(crate::notes::answer, |_, _, _| {})
         .route::<nova_notifications_api::Command>(crate::notifications::answer, |_, _, _| {})
         .route::<nova_power_api::Command>(crate::power::answer, |_, _, _| {})
         .route::<nova_recording_api::Command>(crate::recording::answer, |_, _, _| {})

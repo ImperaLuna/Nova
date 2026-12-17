@@ -31,6 +31,7 @@ let
   cfg = config.programs.nova;
   on = features.onIds cfg.features;
   novaFilesOn = lib.elem "nova-files" on;
+  notesOn = lib.elem "notes" on;
   # The desktops Nova runs on, as `XDG_CURRENT_DESKTOP` names them in lower
   # case, and the lines of the portals.conf each ships, which a picker
   # set there replaces.
@@ -82,7 +83,13 @@ in
       ]
       # novad finds `nova-ui` on PATH.
       ++ [ cfg.uiPackage ]
-      ++ features.packagesFor pkgs cfg.gpu on;
+      ++ features.packagesFor pkgs cfg.gpu on
+      ++ lib.optional notesOn (
+        import ./notes-entry.nix {
+          inherit pkgs;
+          nova = cfg.package;
+        }
+      );
       etc = {
         "xdg/nova/features.toml".text = features.selectionFile cfg.features;
         # Nova's Hyprland rules, which a system module can't load into the

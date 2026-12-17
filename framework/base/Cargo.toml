@@ -1,4 +1,5 @@
 # Allowed outside crates:
+# - libc
 # - serde
 # - serde_json
 #
@@ -6,7 +7,7 @@
 
 [package]
 name = "nova-base"
-description = "The smallest shared pieces: locking, retry waits, reply slots and state files"
+description = "The smallest shared pieces: locking, retry waits, reply slots, state files and renames that never replace"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,6 +19,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
