@@ -25,7 +25,7 @@ mod tests {
 
     #[test]
     fn a_time_reads_shorter_the_nearer_it_is() {
-        let now: Zoned = "2026-12-16T22:40:00+00:00[UTC]".parse().unwrap();
+        let now: Zoned = "2026-12-16T22:40:00Z".parse::<Timestamp>().unwrap().to_zoned(jiff::tz::TimeZone::UTC);
         let of = |at: &str| when(at.parse::<Timestamp>().unwrap().as_second(), &now);
         assert_eq!(of("2026-12-16T22:39:30Z"), "now");
         assert_eq!(of("2026-12-16T18:12:00Z"), "18:12");
