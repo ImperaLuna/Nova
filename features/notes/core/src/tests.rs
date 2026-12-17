@@ -183,6 +183,19 @@ fn a_big_change_lands_with_its_last_piece() {
 }
 
 #[test]
+fn another_note_s_edit_between_pieces_keeps_the_big_change() {
+    let fixture = Fixture::new("pieces-between");
+    let id = fixture.written("", "ab");
+    let other = fixture.written("", "other");
+    let revision = fixture.notes.read(&id).unwrap().revision;
+    let piece = |at: usize, insert: &str, piece| NoteEdit { piece, ..edit(&id, revision, at..at, insert) };
+    fixture.notes.edit(&piece(1, "11", Piece::First)).unwrap();
+    fixture.write(&other, "typed meanwhile");
+    fixture.notes.edit(&piece(3, "22", Piece::Last)).unwrap();
+    assert_eq!(fixture.text(&id), "a1122b");
+}
+
+#[test]
 fn bad_edits_are_refused_and_change_nothing() {
     let fixture = Fixture::new("bad-edits");
     let id = fixture.written("", "héllo");

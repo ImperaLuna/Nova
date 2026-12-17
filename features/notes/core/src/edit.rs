@@ -2,7 +2,7 @@ use crate::note::Note;
 use nova_notes_api::{NOTE_MAX_BYTES, NOTE_PIECE_MAX_BYTES, NoteEdit, Piece};
 
 pub(crate) struct Unfinished {
-    id: String,
+    pub(crate) id: String,
     revision: u64,
     text: String,
 }

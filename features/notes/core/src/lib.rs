@@ -207,7 +207,7 @@ impl Notes {
 
     pub fn edit(&self, edit: &NoteEdit) -> Result<EditedNote, String> {
         let mut state = self.running()?;
-        let unfinished = state.unfinished.take();
+        let unfinished = state.unfinished.take_if(|unfinished| unfinished.id == edit.id);
         let before = &state.notes.get(&edit.id).ok_or_else(|| no_note(&edit.id))?.note;
         let text = match edit::apply(before, unfinished, edit)? {
             Edited::Whole(text) => text,
