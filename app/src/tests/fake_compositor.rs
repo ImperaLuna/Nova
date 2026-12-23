@@ -115,7 +115,7 @@ impl FakeCompositor {
     }
 
     pub(super) fn actions(&self) -> Vec<String> {
-        lock(&self.requests).iter().filter(|request| !request.starts_with("j/")).cloned().collect()
+        lock(&self.requests).iter().filter(|request| request.starts_with("dispatch ")).cloned().collect()
     }
 }
 

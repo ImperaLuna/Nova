@@ -321,7 +321,11 @@ impl Backend for Arc<Shown> {
         &[Capability::FocusWorkspace]
     }
 
-    fn watch(&self, _: &mut dyn FnMut(Desktop)) -> Result<(), String> {
+    fn prepare(&self, _: &Logger) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn watch(&self, _: &Logger, _: &mut dyn FnMut(Desktop)) -> Result<(), String> {
         Ok(())
     }
 
