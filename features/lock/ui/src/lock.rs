@@ -7,7 +7,7 @@ use gpui::{
     App, AppContext, Context, DisplayId, Entity, Global, Keystroke, SessionLockState, SharedString, Subscription, Task,
     WindowHandle,
 };
-use nova_desktop_info::{Desktop, Event as DesktopEvent, HYPRLAND_LOCK_RESTORE};
+use nova_desktop_info::{Desktop, Event as DesktopEvent, HYPRLAND_LOCK_RESTORE_LINE};
 use nova_lock_api::{Command, Event, TOPIC};
 use nova_stage::{Screen, Stage};
 use nova_ui_client::{Daemon, Live, Refusal};
@@ -170,8 +170,8 @@ impl LockScreen {
             SessionLockState::Unlocked => {
                 eprintln!(
                     "ERROR nova-ui: the compositor refused the session lock. On Hyprland a lock screen that \
-                     restarted can lock again only with {HYPRLAND_LOCK_RESTORE} = true, which Nova's Hyprland \
-                     rules set; `nova doctor` checks it"
+                     restarted can lock again only with `{HYPRLAND_LOCK_RESTORE_LINE}` in hyprland.lua; \
+                     `nova doctor` checks it"
                 );
                 self.let_go(cx);
             }

@@ -1,6 +1,4 @@
 mod hyprland;
-#[cfg(any(test, feature = "test-support"))]
-pub use hyprland::LUA_PROBE as HYPRLAND_LUA_PROBE;
 mod niri;
 
 use nova_desktop_info::{Capability, Desktop, EVENT, Output, Step, TOPIC, Workspace, WorkspaceId};

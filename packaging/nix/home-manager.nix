@@ -1,12 +1,9 @@
 # Nova's home-manager module (homeManagerModules.default): Nova, the
 # packages of the features that are on, its systemd user unit started with
 # graphical-session.target, the features.toml novad reads, the Nova Files
-# app while the `nova-files` feature is on, and Nova's compositor rules
-# (blur, and Hyprland's lock restore) in ~/.config/nova: include niri.kdl
-# from niri's config; home-manager's own Hyprland config sources
-# hyprland.conf by itself, or requires hyprland.lua when it writes a Lua
-# config. It also installs the fonts Nova's look is drawn in
-# (`programs.nova.fonts.enable`).
+# app while the `nova-files` feature is on, and Nova's niri rules (blur) in
+# ~/.config/nova: include niri.kdl from niri's config. It also installs the
+# fonts Nova's look is drawn in (`programs.nova.fonts.enable`).
 #
 #   programs.nova.enable = true;
 #   programs.nova.features.wallpaper-engine.enable = true;
@@ -15,7 +12,6 @@
 { packages }:
 {
   config,
-  options,
   lib,
   pkgs,
   osConfig ? null,
@@ -31,10 +27,6 @@ let
   # the feature's mode on); home-manager can only install the whole app.
   novaFilesBySystem = osConfig.programs.nova-files.enable or false;
   unit = "${cfg.package}/lib/systemd/user/nova.service";
-  hyprland = config.wayland.windowManager.hyprland;
-  # A home-manager with `configType` may write hyprland.lua instead of
-  # hyprland.conf (Hyprland 0.57 reads only that).
-  hyprlandLua = (options.wayland.windowManager.hyprland ? configType) && hyprland.configType == "lua";
 in
 {
   imports = [ (import ./options.nix { inherit packages; }) ];
@@ -81,22 +73,6 @@ in
         "systemd/user/app-.service.d/nova.conf".source =
           "${cfg.package}/lib/systemd/user/app-.service.d/nova.conf";
         "nova/niri.kdl".source = ../compositor/niri.kdl;
-        "nova/hyprland.conf".source = ../compositor/hyprland.conf;
-        "nova/hyprland.lua".source = ../compositor/hyprland.lua;
-      };
-    };
-    wayland.windowManager.hyprland = {
-      # Sourced first, so the user's own rules win.
-      settings.source = lib.mkIf (hyprland.enable && !hyprlandLua) [
-        "${config.xdg.configHome}/nova/hyprland.conf"
-      ];
-    }
-    # Written as ~/.config/hypr/nova-rules.lua and required from the
-    # hyprland.lua home-manager writes. Only a home-manager that has the
-    # option may be given it.
-    // lib.optionalAttrs (options.wayland.windowManager.hyprland ? extraLuaFiles) {
-      extraLuaFiles = lib.mkIf (hyprland.enable && hyprlandLua) {
-        nova-rules = ../compositor/hyprland.lua;
       };
     };
 

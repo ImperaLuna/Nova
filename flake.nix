@@ -345,8 +345,10 @@
                 assert
                   config.xdg.portal.config.niri ? "org.freedesktop.impl.portal.FileChooser"
                   && config.xdg.portal.config.niri.default == "gnome;gtk";
-                # Hyprland's rules where hyprland.lua can require them.
-                assert config.environment.etc ? "xdg/nova/hyprland.lua";
+                # Nova ships no compositor config.
+                assert
+                  builtins.filter (pkgs.lib.hasPrefix "xdg/nova/") (builtins.attrNames config.environment.etc)
+                  == [ "xdg/nova/features.toml" ];
                 pkgs.lib.concatLines (map (package: package.name) config.environment.systemPackages);
             in
             pkgs.writeText "nova-nix-modules" (
@@ -490,18 +492,6 @@
           # The blur rules for niri, against this niri.
           niri-rules = pkgs.runCommand "nova-niri-rules" { nativeBuildInputs = [ pkgs.niri ]; } ''
             niri validate -c ${./packaging/compositor/niri.kdl}
-            touch $out
-          '';
-
-          # The rules for Hyprland, in both of its config
-          # formats, against this Hyprland. It refuses to start as root,
-          # which a sandboxed build may look like.
-          hyprland-rules = pkgs.runCommand "nova-hyprland-rules" { nativeBuildInputs = [ pkgs.hyprland ]; } ''
-            export XDG_RUNTIME_DIR=$TMPDIR
-            for rules in ${./packaging/compositor/hyprland.conf} ${./packaging/compositor/hyprland.lua}; do
-              Hyprland --i-am-really-stupid --verify-config -c $rules | tee log
-              grep -qx "config ok" log
-            done
             touch $out
           '';
 

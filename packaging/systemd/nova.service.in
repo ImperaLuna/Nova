@@ -6,9 +6,9 @@
 #   @nova@  absolute path of the nova binary
 #
 # niri and Hyprland with uwsm start graphical-session.target, which starts
-# this unit. Plain Hyprland doesn't: `exec-once = nova` hands the session's
-# environment to systemd and starts it. No Requisite= on the target for
-# that reason.
+# this unit. Plain Hyprland doesn't: `nova`, run when Hyprland starts, hands
+# the session's environment to systemd and starts it. No Requisite= on the
+# target for that reason.
 #
 # Login apps (XDG autostart) start after novad is ready, when the tray's
 # name is claimed, so apps that look for a tray once at startup (Electron)

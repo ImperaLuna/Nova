@@ -1,9 +1,9 @@
 # Nova's NixOS module (nixosModules.default): Nova, the packages of the
 # features that are on, its systemd user unit started with
 # graphical-session.target, a system-wide features.toml in /etc/xdg/nova,
-# which novad reads when the user has none of their own, Nova's Hyprland
-# rules beside it, Nova Files while the `nova-files` feature is on, and the
-# fonts its look is drawn in (`programs.nova.fonts.enable`).
+# which novad reads when the user has none of their own, Nova Files while
+# the `nova-files` feature is on, and the fonts its look is drawn in
+# (`programs.nova.fonts.enable`).
 #
 #   programs.nova.enable = true;
 #   programs.nova.features.wallpaper-engine.enable = true;
@@ -92,11 +92,6 @@ in
       );
       etc = {
         "xdg/nova/features.toml".text = features.selectionFile cfg.features;
-        # Nova's Hyprland rules, which a system module can't load into the
-        # user's Hyprland config: `require("/etc/xdg/nova/hyprland.lua")`
-        # in hyprland.lua (`nova doctor` says so while they're missing).
-        "xdg/nova/hyprland.lua".source = ../compositor/hyprland.lua;
-        "xdg/nova/hyprland.conf".source = ../compositor/hyprland.conf;
       };
     };
 

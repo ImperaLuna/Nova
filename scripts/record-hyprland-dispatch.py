@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Records how the running Hyprland (Lua config) answers the dispatchers
+# Records how the running Hyprland answers the dispatchers
 # novad's tests send, into
 # framework/compositor/recorded/hyprland-<version>/dispatch.json.
 #
@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RECORDED = ROOT / "framework/compositor/recorded"
-# The one dispatcher run for real: novad's question whether Hyprland speaks Lua.
+# The one dispatcher run for real, for the answer to one that worked.
 PROBE = "hl.dsp.no_op()"
 
 
