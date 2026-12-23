@@ -277,25 +277,58 @@ mod tests {
         assert!(overflowed, "the dropped events went unnoticed");
     }
 
+    fn cpu_time() -> std::time::Duration {
+        let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `time` is a valid timespec for the call.
+        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) }, 0);
+        std::time::Duration::new(time.tv_sec.try_into().unwrap(), time.tv_nsec.try_into().unwrap())
+    }
+
+    fn watch_twice(dir: &Path) -> (Inotify, std::time::Duration) {
+        let watcher = Inotify::new(ENTRIES).unwrap();
+        let before = cpu_time();
+        for _ in 0..2 {
+            watcher.watch_tree(dir).unwrap();
+        }
+        let took = cpu_time() - before;
+        (watcher, took)
+    }
+
     #[test]
-    fn a_big_tree_is_watched_quickly() {
+    fn the_work_per_folder_stays_the_same_in_a_big_tree() {
         const WIDE: usize = 50;
         const DEEP: usize = 100;
+        const ROUNDS: usize = 3;
+        const MOST_GROWTH: f64 = 4.0;
         let dir = nova_test_support::TempDir::new("inotify-big-tree");
+        let branches: Vec<PathBuf> = (0..WIDE).map(|i| dir.join(i.to_string())).collect();
+        for branch in &branches {
+            for j in 0..DEEP {
+                std::fs::create_dir_all(branch.join(j.to_string())).unwrap();
+            }
+        }
+        let growth = || {
+            let apart: std::time::Duration = branches.iter().map(|branch| watch_twice(branch).1).sum();
+            let (_, together) = watch_twice(&dir);
+            together.as_secs_f64() / apart.as_secs_f64()
+        };
+        let linear = (0..ROUNDS).map(|_| growth()).find(|growth| *growth < MOST_GROWTH);
+        assert!(linear.is_some(), "one tree took over {MOST_GROWTH} times its {WIDE} branches apart, {ROUNDS} times");
+    }
+
+    #[test]
+    fn a_tree_is_watched_once_per_folder_and_let_go_by_branch() {
+        const WIDE: usize = 5;
+        const DEEP: usize = 10;
+        let dir = nova_test_support::TempDir::new("inotify-tree");
         for i in 0..WIDE {
             for j in 0..DEEP {
                 std::fs::create_dir_all(dir.join(format!("{i}/{j}"))).unwrap();
             }
         }
         let folders = 1 + WIDE + WIDE * DEEP;
-        let watcher = Inotify::new(ENTRIES).unwrap();
-        let started = Instant::now();
-        for _ in 0..2 {
-            watcher.watch_tree(&dir).unwrap();
-        }
-        let took = started.elapsed();
+        let (watcher, _) = watch_twice(&dir);
         assert_eq!(watcher.watched(), folders);
-        assert!(took < std::time::Duration::from_secs(1), "watching {folders} folders twice took {took:?}");
         let one = dir.join("1");
         watcher.unwatch_unless(|path| !path.starts_with(&one));
         assert_eq!(watcher.watched(), folders - 1 - DEEP);
