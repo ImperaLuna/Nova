@@ -2,7 +2,7 @@
 # licenses and sources of what GPUI brings in. The daemon side has its own,
 # stricter file at the repo root; its ban on two versions of one crate can't
 # hold here, where GPUI's tree decides. The lists follow Nova Files'
-# deny.toml, which pins the same GPUI.
+# deny.toml.
 #
 # `nix flake check` runs it offline against the advisory database pinned in
 # flake.lock (check ui-cargo-deny); `just ui-deny` against the latest one.
@@ -53,10 +53,6 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
-    # GPUI and its platform crates come from a fork of Zed (app-ui/Cargo.toml).
-    "https://github.com/ImperaLuna/zed",
-    # Git dependencies GPUI pulls in on Linux with Wayland.
-    "https://github.com/gfx-rs/wgpu",
-    "https://github.com/zed-industries/font-kit",
-    "https://github.com/zed-industries/oo7",
+    # GPUI and its platform crates, with our patches (app-ui/Cargo.toml).
+    "https://github.com/ImperaLuna/gpui",
 ]

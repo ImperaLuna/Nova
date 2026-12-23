@@ -31,7 +31,7 @@ impl LockSurface {
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
             .then(|| FrameLog::new(format!("{}/lock", screen.name), screen.refresh, Instant::now()));
-        let opened = cx.open_window(options, move |_, cx| {
+        let opened = cx.open_window_sync(options, move |_, cx| {
             cx.new(|cx: &mut Context<Self>| {
                 let held = lock.upgrade();
                 let followed = held.as_ref().map(|lock| cx.observe(lock, Self::follow));

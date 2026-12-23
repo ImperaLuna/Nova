@@ -292,7 +292,7 @@ fn open(options: Options, themes: Option<[Theme; 2]>, cx: &mut App) {
 
     let width = display.bounds().size.width;
     let height = BAR_GAP + BAR_HEIGHT + GAP + PANEL_HEIGHT + SHADOW_ROOM;
-    let opened = cx.open_window(ShellWindow::new(display.id(), size(width, height)).options(), move |_, cx| {
+    let opened = cx.open_window_sync(ShellWindow::new(display.id(), size(width, height)).options(), move |_, cx| {
         cx.new(|cx| {
             if let Some(after) = options.flip_after {
                 cx.spawn(async move |sample, cx| {

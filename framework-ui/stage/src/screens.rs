@@ -1,5 +1,7 @@
-use crate::tokens::{FALLBACK_REFRESH, SCREEN_POLL};
-use gpui::{App, AppContext, Context, DisplayId, Entity, Pixels, PlatformDisplay, Point, SharedString, Size};
+use crate::tokens::FALLBACK_REFRESH;
+use gpui::{
+    App, AppContext, Context, DisplayId, Entity, Pixels, PlatformDisplay, Point, SharedString, Size, Subscription,
+};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -26,20 +28,17 @@ impl Screen {
 
 pub struct Screens {
     list: Vec<Screen>,
+    _changes: Option<Subscription>,
 }
 
 impl Screens {
     pub(crate) fn follow(cx: &mut App) -> Entity<Self> {
         cx.new(|cx: &mut Context<Self>| {
-            cx.spawn(async move |screens, cx| {
-                let mut followed = true;
-                while followed {
-                    cx.background_executor().timer(SCREEN_POLL).await;
-                    followed = screens.update(cx, Self::look_again).is_ok();
-                }
-            })
-            .detach();
-            Self { list: Self::look(cx) }
+            let screens = cx.weak_entity();
+            let changes = cx.observe_displays(move |_, cx| {
+                let _ = screens.update(cx, Self::look_again);
+            });
+            Self { list: Self::look(cx), _changes: Some(changes) }
         })
     }
 
@@ -88,10 +87,10 @@ mod tests {
 
     #[test]
     fn nova_toggle_goes_to_the_focused_output_or_the_first_screen() {
-        let screens = Screens { list: vec![screen(1, "DP-1"), screen(2, "DP-2")] };
+        let screens = Screens { list: vec![screen(1, "DP-1"), screen(2, "DP-2")], _changes: None };
         assert_eq!(screens.for_output(Some("DP-2")).map(|screen| screen.id), Some(DisplayId::new(2)));
         assert_eq!(screens.for_output(None).map(|screen| screen.id), Some(DisplayId::new(1)));
         assert_eq!(screens.for_output(Some("HDMI-A-1")).map(|screen| screen.id), Some(DisplayId::new(1)));
-        assert_eq!(Screens { list: Vec::new() }.for_output(None), None);
+        assert_eq!(Screens { list: Vec::new(), _changes: None }.for_output(None), None);
     }
 }

@@ -133,7 +133,7 @@ impl PreviewWindow {
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
             .then(|| FrameLog::new(format!("{}/wallpaper-preview", screen.name), screen.refresh, Instant::now()));
-        let opened = cx.open_window(shell.options(), move |_, cx| {
+        let opened = cx.open_window_sync(shell.options(), move |_, cx| {
             cx.new(|cx: &mut Context<Self>| {
                 let now = Instant::now();
                 let followed = cx.observe(&previewed, |_, _, cx| cx.notify());
