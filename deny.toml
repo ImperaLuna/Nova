@@ -1,13 +1,12 @@
-# cargo-deny: `nix flake check` runs it offline against the advisory database
-# pinned in flake.lock; `just deny` runs it against the latest one.
+# cargo-deny: CI runs the licenses, bans and sources, and the weekly
+# Advisories workflow the advisories; `just deny` runs them all.
 
 [graph]
 # Nova only runs on Linux, so Windows-only crates don't count.
 targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
 [advisories]
-# Vulnerabilities and unmaintained crates fail. Yanked crates need the live
-# crates.io index, which the offline check can't reach.
+# Vulnerabilities and unmaintained crates fail. Yanked crates pass.
 yanked = "allow"
 
 [licenses]

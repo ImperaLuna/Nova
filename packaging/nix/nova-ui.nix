@@ -13,7 +13,6 @@
   craneLib,
   src,
   version,
-  advisory-db,
 }:
 let
   # GPUI opens these with dlopen at run time, so they go on the library path
@@ -67,6 +66,9 @@ let
 
   ci = common // {
     CARGO_PROFILE = "ci";
+    # Links the test binaries in half the time.
+    nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.mold ];
+    NIX_CFLAGS_LINK = "-fuse-ld=mold";
   };
   ciArtifacts = craneLib.buildDepsOnly ci;
 
@@ -90,10 +92,6 @@ let
         };
       }
     );
-
-  # The same folder name cargo-deny gives RustSec's database (flake.nix's
-  # cargo-deny check says more).
-  advisoryDbFolder = "advisory-db-3157b0e258782691";
 in
 {
   nova-ui = package common (craneLib.buildDepsOnly common);
@@ -130,8 +128,7 @@ in
         ;
     };
 
-    # Advisories, licenses, banned crates and sources (app-ui/deny.toml),
-    # against the advisory database pinned in flake.lock.
+    # Licenses, banned crates and sources (app-ui/deny.toml).
     ui-cargo-deny = craneLib.mkCargoDerivation (
       common
       // {
@@ -140,15 +137,9 @@ in
         doInstallCargoArtifacts = false;
         nativeBuildInputs = common.nativeBuildInputs ++ [
           pkgs.cargo-deny
-          pkgs.git
         ];
         buildPhaseCargoCommand = ''
-          db=$CARGO_HOME/advisory-dbs/${advisoryDbFolder}
-          mkdir -p $db && cp -r ${advisory-db}/. $db && chmod -R u+w $db
-          export GIT_AUTHOR_DATE=@${toString advisory-db.lastModified} GIT_COMMITTER_DATE=@${toString advisory-db.lastModified}
-          git -C $db init -q && git -C $db add -A
-          git -C $db -c user.name=nix -c user.email=nix@localhost commit -q -m advisory-db
-          cargo deny --offline check
+          cargo deny --offline check bans licenses sources
         '';
       }
     );

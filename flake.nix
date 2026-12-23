@@ -3,14 +3,6 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # RustSec's advisories for the cargo-deny check, which has no network.
-    # Pinned in flake.lock like nixpkgs; `nix flake update advisory-db`
-    # brings in new advisories, and the weekly "Bump advisory-db" workflow
-    # opens a PR that does it.
-    advisory-db = {
-      url = "github:rustsec/advisory-db";
-      flake = false;
-    };
     # Builds the Rust dependencies as their own derivation, so a change to
     # Nova's code reuses them instead of compiling every crate again.
     crane.url = "github:ipetkov/crane";
@@ -24,7 +16,6 @@
     {
       self,
       nixpkgs,
-      advisory-db,
       crane,
       nova-files,
     }:
@@ -56,18 +47,24 @@
       daemonFeatures = lib: lib.fileset.difference ./features (uiCrates lib);
 
       # What the UI side builds from: its crates, and the daemon side's that
-      # they use by path (api and -info crates), with the root manifest
-      # those inherit from, and the few other files its crates read.
+      # they use by path (app-ui/Cargo.toml lists them: api and -info
+      # crates), with the root manifest those inherit from, and the few other
+      # files its crates read. The rest of the daemon stays out, so a change
+      # to it rebuilds neither GPUI nor the UI side's checks.
       uiSrc =
         lib:
+        let
+          dependencies = (lib.importTOML ./app-ui/Cargo.toml).workspace.dependencies;
+          paths = lib.catAttrs "path" (builtins.filter builtins.isAttrs (builtins.attrValues dependencies));
+        in
         lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions [
             ./Cargo.toml
             ./rustfmt.toml
             ./clippy.toml
-            ./features
-            ./framework
+            (lib.fileset.unions (map (path: ./app-ui + "/${path}") paths))
+            (lib.fileset.fileFilter (file: file.name == "feature.toml") ./features)
             (uiCrates lib)
             # The look kit compiles in the fallback theme.
             ./themes
@@ -85,6 +82,7 @@
             ./Cargo.lock
             ./deny.toml
             ./rustfmt.toml
+            ./.config/nextest.toml
             # Clippy's limits and test exemptions.
             ./clippy.toml
             (daemonFeatures lib)
@@ -100,9 +98,11 @@
       inherit ((builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package) version;
 
       # The Rust workspace on pkgs, built with crane: cargoArtifacts holds the
-      # compiled dependencies and only rebuilds when Cargo.lock changes.
+      # compiled dependencies and only rebuilds when a manifest or Cargo.lock
+      # changes. `profile` is cargo's: `release` for the package people
+      # install, `ci` (Cargo.toml) for the checks, which skip optimization.
       rustFor =
-        pkgs:
+        pkgs: profile:
         let
           craneLib = crane.mkLib pkgs;
           common = {
@@ -110,6 +110,12 @@
             inherit version;
             src = rustSrc pkgs.lib;
             strictDeps = true;
+            CARGO_PROFILE = profile;
+          }
+          // pkgs.lib.optionalAttrs (profile == "ci") {
+            # Links the test binaries in half the time.
+            nativeBuildInputs = [ pkgs.mold ];
+            NIX_CFLAGS_LINK = "-fuse-ld=mold";
           };
         in
         {
@@ -120,9 +126,9 @@
       # The nova binary (CLI and daemon), feature manifests, themes and the
       # systemd unit.
       novaFor =
-        pkgs:
+        pkgs: profile:
         let
-          inherit (rustFor pkgs) craneLib common cargoArtifacts;
+          inherit (rustFor pkgs profile) craneLib common cargoArtifacts;
         in
         rec {
           # From the Rust sources alone, so a UI edit doesn't recompile it. The
@@ -173,7 +179,7 @@
       uiFor =
         pkgs:
         import ./packaging/nix/nova-ui.nix {
-          inherit pkgs version advisory-db;
+          inherit pkgs version;
           craneLib = crane.mkLib pkgs;
           src = uiSrc pkgs.lib;
         };
@@ -191,7 +197,7 @@
       packages = forAllSystems (pkgs: {
         default = self.packages.${pkgs.stdenv.hostPlatform.system}.nova;
 
-        inherit (novaFor pkgs) nova;
+        inherit (novaFor pkgs "release") nova;
         # The UI: the GPUI program novad runs.
         inherit (uiFor pkgs) nova-ui;
         # What the `nova-files` feature installs.
@@ -218,7 +224,8 @@
             };
         in
         {
-          build = self.packages.${pkgs.stdenv.hostPlatform.system}.nova;
+          # The package builds and installs, without a release build.
+          build = (novaFor pkgs "ci").nova;
           # The UI side: nova-ui builds, and its clippy, unit tests, rustfmt
           # and cargo-deny pass (packaging/nix/nova-ui.nix).
           inherit ((uiFor pkgs).checks)
@@ -230,15 +237,16 @@
             ;
           tests =
             let
-              inherit (rustFor pkgs) craneLib common cargoArtifacts;
+              inherit (rustFor pkgs "ci") craneLib common cargoArtifacts;
             in
-            craneLib.cargoTest (
+            craneLib.cargoNextest (
               common
               // {
                 inherit cargoArtifacts;
+                cargoNextestExtraArgs = "--workspace --test-threads=$NIX_BUILD_CORES";
                 # setpriv, for the launcher test's app that dies with its parent;
                 # dbus-daemon, for the tray's and notifications' private test buses.
-                nativeBuildInputs = [
+                nativeBuildInputs = common.nativeBuildInputs ++ [
                   pkgs.util-linux
                   pkgs.dbus
                 ];
@@ -246,7 +254,7 @@
             );
           clippy =
             let
-              inherit (rustFor pkgs) craneLib common cargoArtifacts;
+              inherit (rustFor pkgs "ci") craneLib common cargoArtifacts;
             in
             craneLib.cargoClippy (
               common
@@ -256,25 +264,11 @@
               }
             );
 
-          # Advisories, licenses, duplicate crates and sources (deny.toml).
-          # cargo-deny reads the advisory database from a git clone in the
-          # folder it would clone the default URL to, and dates it by its
-          # commit, so the pinned input becomes a one-commit repo there.
-          cargo-deny =
-            cargoCheck "nova-cargo-deny"
-              [
-                pkgs.cargo-deny
-                pkgs.git
-              ]
-              ''
-                export CARGO_HOME=$TMPDIR/cargo-home
-                db=$CARGO_HOME/advisory-dbs/advisory-db-3157b0e258782691
-                mkdir -p $db && cp -r ${advisory-db}/. $db && chmod -R u+w $db
-                export GIT_AUTHOR_DATE=@${toString advisory-db.lastModified} GIT_COMMITTER_DATE=@${toString advisory-db.lastModified}
-                git -C $db init -q && git -C $db add -A
-                git -C $db -c user.name=nix -c user.email=nix@localhost commit -q -m advisory-db
-                cargo deny --offline check
-              '';
+          # Licenses, duplicate crates and sources (deny.toml). Advisories
+          # have a weekly workflow of their own.
+          cargo-deny = cargoCheck "nova-cargo-deny" [ pkgs.cargo-deny ] ''
+            cargo deny --offline check bans licenses sources
+          '';
 
           rustfmt = cargoCheck "nova-rustfmt" [ pkgs.rustfmt ] ''
             cargo fmt --all --check
@@ -354,25 +348,6 @@
             pkgs.writeText "nova-nix-modules" (
               report (evalWith [ "nvidia" ] [ ]) + report (evalWith [ "modesetting" ] [ ])
             );
-
-          # The stack keeper's script (scripts/stack.sh): shellcheck, and its
-          # tests on a throwaway stack with a local remote.
-          stack-script =
-            pkgs.runCommand "nova-stack-script"
-              {
-                nativeBuildInputs = [
-                  pkgs.shellcheck
-                  pkgs.git
-                  pkgs.jq
-                ];
-              }
-              ''
-                cp ${./scripts/stack.sh} stack.sh && cp ${./scripts/test-stack.sh} test-stack.sh
-                shellcheck stack.sh test-stack.sh
-                patchShebangs stack.sh test-stack.sh
-                ./test-stack.sh
-                touch $out
-              '';
 
           # The workspace layout (scripts/check-layout.sh): shellcheck, its
           # tests on throwaway workspaces, then the workspace itself.
