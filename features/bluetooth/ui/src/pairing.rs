@@ -10,7 +10,7 @@ use gpui::{
 use nova_bluetooth_api::{Bluetooth, Event, PairingRequest, TOPIC};
 use nova_desktop_info::{Desktop, Event as DesktopEvent};
 use nova_look::tokens::{BAR_GAP, BAR_HEIGHT, BAR_MARGIN, GAP, ICON_SIZE_SMALL, PAD, SHADOW_ROOM};
-use nova_look::{Glass, Glyph, Icon, LookStyled, Shape, ShellWindow, TextField, Theme, region, set_blur_region};
+use nova_look::{Glass, Glyph, Icon, LookStyled, Shape, ShellWindow, TextField, Theme, region};
 use nova_stage::{FrameLog, Screen, Stage};
 use nova_ui_client::{Live, Watch};
 use std::cell::{Cell, RefCell};
@@ -18,7 +18,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 const NAMESPACE: &str = "nova-bluetooth";
+const EDGES: Anchor = Anchor::TOP.union(Anchor::RIGHT);
 const RESTING_HEIGHT: Pixels = px(1.0);
+const OPAQUE: f32 = 1.0;
+
 fn top() -> Pixels {
     BAR_GAP + BAR_HEIGHT + GAP
 }
@@ -201,7 +204,7 @@ impl PairingWindow {
     fn open(screen: &Screen, pairing: WeakEntity<Pairing>, cx: &mut App) -> Option<WindowHandle<Self>> {
         let mut shell = ShellWindow::new(screen.id, size(window_width(), RESTING_HEIGHT));
         shell.layer = Layer::Overlay;
-        shell.anchor = Anchor::TOP | Anchor::RIGHT;
+        shell.anchor = EDGES;
         shell.namespace = NAMESPACE;
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
@@ -257,13 +260,13 @@ impl PairingWindow {
     }
 
     fn regions(&self) -> impl IntoElement {
-        let (shapes, sent) = (self.shapes.clone(), self.sent.clone());
+        let (shapes, sent, screen) = (self.shapes.clone(), self.sent.clone(), self.screen.clone());
         canvas(
             |_, _, _| {},
-            move |_, (), window, _| {
+            move |_, (), window, cx| {
                 let drawn = shapes.take();
                 if sent.borrow().as_ref() != Some(&drawn) {
-                    set_blur_region(window, &drawn);
+                    Stage::draw_glass(&screen, EDGES, &drawn, window, cx);
                     window.set_input_region(Some(&region(&drawn)));
                     sent.replace(Some(drawn));
                 }
@@ -318,6 +321,7 @@ impl Render for PairingWindow {
         }
         let bounds = Bounds::new(gpui::point(SHADOW_ROOM, top()), size(POPUP_WIDTH, height));
         self.shapes.borrow_mut().push(Shape::new(bounds, POPUP_RADIUS));
+        let glass = Glass::new(POPUP_RADIUS).over(Stage::behind(&self.screen, EDGES, window, cx), OPAQUE);
         let measured = self.card_height.clone();
         let measure = canvas(
             move |bounds, window, _| {
@@ -342,7 +346,7 @@ impl Render for PairingWindow {
             .top(top())
             .left(SHADOW_ROOM)
             .w(POPUP_WIDTH)
-            .child(Glass::new(POPUP_RADIUS).build(cx).absolute().inset_0())
+            .child(glass.build(cx).absolute().inset_0())
             .child(measure)
             .child(content);
         div().size_full().body_text(cx).on_key_down(cx.listener(Self::key_down)).child(card).child(self.regions())

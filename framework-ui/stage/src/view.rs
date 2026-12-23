@@ -1,5 +1,6 @@
 use crate::aside::Aside;
 use crate::behind::Behind;
+use crate::covers::Covers;
 use crate::frames::FrameLog;
 use crate::geometry::{Align, stage_height};
 use crate::item::{Panel, Pill, Placement, Shown};
@@ -11,7 +12,7 @@ use crate::satellites;
 use crate::scenes::Scenes;
 use crate::screens::{Screen, Screens};
 use crate::slots::{HOST_BAR_CENTER, HOST_BAR_LEFT, HOST_BAR_RIGHT, HOST_STAGE_PANELS, Slots};
-use crate::stage::Panels;
+use crate::stage::{self, Panels};
 use crate::tokens::STAGE_NAMESPACE;
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, Pixels, SharedString, Size,
@@ -173,16 +174,18 @@ pub(crate) struct Shared {
     pub slots: Entity<Slots>,
     pub screens: Entity<Screens>,
     pub scenes: Entity<Scenes>,
+    pub covers: Entity<Covers>,
     pub log_frames: bool,
 }
 
 fn observers(shared: &Shared, window: &mut Window, cx: &mut Context<StageView>) -> Vec<Subscription> {
-    let Shared { panels, slots, screens, scenes, .. } = shared;
+    let Shared { panels, slots, screens, scenes, covers, .. } = shared;
     vec![
         cx.observe_in(slots, window, |stage: &mut StageView, _, window, cx| stage.sync_items(window, cx)),
         cx.observe_in(panels, window, |stage: &mut StageView, _, window, cx| stage.follow_panels(window, cx)),
         cx.observe_in(screens, window, StageView::follow_screen),
         cx.observe_in(scenes, window, StageView::follow_scenes),
+        cx.observe_in(covers, window, StageView::follow_covers),
         Shown::observe(cx, StageView::follow_shown),
         cx.on_release(|stage: &mut StageView, cx| stage.leave(cx)),
     ]
@@ -239,6 +242,7 @@ pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<Win
                 _observers: observers,
             };
             stage.sync_items(window, cx);
+            stage.share_darkness(cx);
             stage.follow_scenes(shared.scenes, window, cx);
             if stage.panels.read(cx).awake {
                 stage.awake = true;
@@ -634,6 +638,10 @@ impl StageView {
     }
 
     pub fn leave(&mut self, cx: &mut App) {
+        if let Some(shades) = stage::shades(cx) {
+            let id = self.screen.id;
+            shades.update(cx, |shades, _| shades.remove(id));
+        }
         self.close_satellites(cx);
         self.close_panel_window(cx);
     }

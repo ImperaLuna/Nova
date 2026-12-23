@@ -23,3 +23,4 @@ pub const COPY_SPACING: Duration = Duration::from_millis(700);
 pub const COPY_SETTLE: Duration = Duration::from_millis(1000);
 pub const COPY_RETRY_FIRST: Duration = Duration::from_secs(1);
 pub const COPY_RETRY_MOST: Duration = Duration::from_secs(30);
+pub const COVER_LINGER: Duration = Duration::from_millis(100);

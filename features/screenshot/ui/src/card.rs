@@ -14,13 +14,14 @@ use nova_look::tokens::{
     FONT_MONO, FONT_SANS, FONT_SIZE, FONT_SIZE_SMALL, GAP, ICON_GAP, ICON_SIZE, LABEL_NUDGE, LINE_HEIGHT, PAD,
     RADIUS_CONTROL, RADIUS_PANEL, RADIUS_ROW, SHADOW_ROOM, WEIGHT_LABEL, WEIGHT_TITLE,
 };
-use nova_look::{Glass, Glyph, Icon, LookStyled, Shape, ShellWindow, Theme, region, set_blur_region};
+use nova_look::{Backdrop, Glass, Glyph, Icon, LookStyled, Shape, ShellWindow, Theme, region};
 use nova_screenshot_api::ScreenshotAction;
 use nova_stage::{FrameLog, Screen, Stage};
 use std::sync::Arc;
 use std::time::Instant;
 
 const NAMESPACE: &str = "nova-screenshot";
+const EDGES: Anchor = Anchor::BOTTOM.union(Anchor::RIGHT);
 const RESTING: Pixels = px(1.0);
 
 const FILE_BUTTONS: [(Button, Glyph, &str); 3] = [
@@ -83,7 +84,7 @@ pub struct CardWindow {
     capture: WeakEntity<Capture>,
     sized: Option<gpui::Size<Pixels>>,
     hovered: Option<Button>,
-    sent: Option<Bounds<Pixels>>,
+    sent: Option<(Bounds<Pixels>, gpui::Size<Pixels>)>,
     frames: Option<FrameLog>,
     _followed: Option<Subscription>,
 }
@@ -92,7 +93,7 @@ impl CardWindow {
     pub fn open(screen: &Screen, capture: WeakEntity<Capture>, cx: &mut App) -> Option<WindowHandle<Self>> {
         let mut shell = ShellWindow::new(screen.id, size(RESTING, RESTING));
         shell.layer = Layer::Overlay;
-        shell.anchor = Anchor::BOTTOM | Anchor::RIGHT;
+        shell.anchor = EDGES;
         shell.namespace = NAMESPACE;
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
@@ -120,7 +121,7 @@ impl CardWindow {
         }
     }
 
-    fn show(&mut self, height: Option<Pixels>, window: &mut Window) {
+    fn show(&mut self, height: Option<Pixels>, window: &mut Window, cx: &mut App) {
         let sized = height.map(window_size);
         if sized == self.sized {
             return;
@@ -134,18 +135,19 @@ impl CardWindow {
             None => {
                 window.resize(size(RESTING, RESTING));
                 window.set_input_region(Some(&[]));
-                set_blur_region(window, &[]);
+                Stage::draw_glass(&self.screen, EDGES, &[], window, cx);
                 self.sent = None;
             }
         }
     }
 
-    fn regions(&mut self, card: Bounds<Pixels>, window: &Window) {
-        if self.sent != Some(card) {
+    fn regions(&mut self, card: Bounds<Pixels>, window: &Window, cx: &mut App) {
+        let drawn = (card, window.viewport_size());
+        if self.sent != Some(drawn) {
             let shapes = [Shape::new(card, RADIUS_PANEL)];
-            set_blur_region(window, &shapes);
+            Stage::draw_glass(&self.screen, EDGES, &shapes, window, cx);
             window.set_input_region(Some(&region(&shapes)));
-            self.sent = Some(card);
+            self.sent = Some(drawn);
         }
     }
 
@@ -163,14 +165,16 @@ impl Render for CardWindow {
         let now = Instant::now();
         let Some(capture) = self.capture.upgrade() else { return div().into_any_element() };
         capture.update(cx, |capture, cx| capture.step(now, cx));
-        let capture_now = capture.read(cx);
-        let card = capture_now.card().filter(|card| card.screen == self.screen.id);
+        let here = self.screen.id;
+        let card = capture.read(cx).card().filter(|card| card.screen == here);
         let lines = match card.map(|card| &card.saved) {
             Some(Saved::Failed { reason, .. }) => reason_lines(reason, window),
             _ => 1,
         };
         let height = card.map(|card| card_height(matches!(card.saved, Saved::Failed { .. }), lines));
-        self.show(height, window);
+        self.show(height, window, cx);
+        let behind = height.and_then(|_| Stage::behind(&self.screen, EDGES, window, cx));
+        let card = capture.read(cx).card().filter(|card| card.screen == here);
         let (Some(card), Some(height)) = (card, height) else {
             self.log_frame(false, now);
             return div().into_any_element();
@@ -179,9 +183,9 @@ impl Render for CardWindow {
         let moving = !card.slide.settled(now);
         let at =
             bounds(point(SHADOW_ROOM + (CARD_WIDTH + CARD_GAP) * (1.0 - slide), SHADOW_ROOM), size(CARD_WIDTH, height));
-        let look = Look { card, slide, at, lines, hovered: self.hovered, now };
+        let look = Look { card, slide, at, lines, hovered: self.hovered, now, behind };
         let drawn = draw(&look, cx.weak_entity(), self.capture.clone(), cx);
-        self.regions(at, window);
+        self.regions(at, window, cx);
         if moving {
             window.request_animation_frame();
         }
@@ -197,6 +201,7 @@ struct Look<'a> {
     lines: usize,
     hovered: Option<Button>,
     now: Instant,
+    behind: Option<Backdrop>,
 }
 
 fn draw(look: &Look, this: WeakEntity<CardWindow>, capture: WeakEntity<Capture>, cx: &App) -> AnyElement {
@@ -215,6 +220,7 @@ fn draw(look: &Look, this: WeakEntity<CardWindow>, capture: WeakEntity<Capture>,
     let buttons: &[(Button, Glyph, &str)] = if failed { &FAILED_BUTTONS } else { &FILE_BUTTONS };
     Glass::new(RADIUS_PANEL)
         .shadow(slide)
+        .over(look.behind.clone(), slide)
         .build(cx)
         .id("card")
         .absolute()

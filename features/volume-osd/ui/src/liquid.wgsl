@@ -21,10 +21,15 @@
 //       width), the rim's width, its brightness on the unlit side
 //   [7] where the sheen has faded (share of the way down), the shadow's
 //       blur and offset, device pixels per pixel
-//   [8..13] colors, premultiplied as Qt Quick passed them (pm() multiplies
-//       by alpha again, which today's look depends on): the glass, its sheen, the lit rim
-//       (alpha 0: no rim), the liquid, the shadow, the light (glow, streak,
-//       specks)
+//   [8] the glass's color, and what `glass_alpha` reads (`shader.rs` appends
+//       it): the glass's opacity, or how far its darkness has turned
+//   [9..12] colors, premultiplied as Qt Quick passed them (pm() multiplies
+//       by alpha again, which today's look depends on): the glass's sheen,
+//       the lit rim (alpha 0: no rim), the liquid, the shadow
+//   [13] where this rectangle is on the screen, for `glass_alpha`
+
+// The light of the glow, the streak and the specks.
+const LIGHT: vec4<f32> = vec4<f32>(1.0);
 
 fn sd_box(p: vec2<f32>, c: vec2<f32>, he: vec2<f32>, r: f32) -> f32 {
     let q = abs(p - c) - he + vec2<f32>(r);
@@ -75,12 +80,13 @@ fn shade(device: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let shadow_blur = quad.params[7].y;
     let shadow_offset = quad.params[7].z;
     let scale = max(quad.params[7].w, 1e-3);
-    let tint = quad.params[8];
+    let clear = glass_alpha(device, size);
+    let tint = vec4<f32>(quad.params[8].rgb * clear, clear);
     let sheen = quad.params[9];
     let rim_lit = quad.params[10];
     let liquid = quad.params[11];
     let shadow = quad.params[12];
-    let light = quad.params[13];
+    let light = LIGHT;
 
     let p = device / scale;
     let he = box.zw * 0.5;

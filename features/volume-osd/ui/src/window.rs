@@ -12,7 +12,7 @@ use gpui::{
 use nova_look::tokens::{
     DIM_OPACITY, FONT_MONO, FONT_SIZE, LABEL_NUDGE, RING_DASH, SHADOW_ROOM, STROKE_THIN, WEIGHT_TITLE,
 };
-use nova_look::{LookStyled, Shape, ShellWindow, Theme, VolumeGlyph, Wheel, region, set_blur_region};
+use nova_look::{LookStyled, Shape, ShellWindow, Theme, VolumeGlyph, Wheel, region};
 use nova_stage::{FrameLog, Screen, Stage};
 use std::cell::{Cell, RefCell};
 use std::f32::consts::FRAC_PI_2;
@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 const NAMESPACE: &str = "nova-volume";
+const EDGES: Anchor = Anchor::RIGHT;
 
 fn full_size() -> gpui::Size<Pixels> {
     let height = (logic::tallest() + 2.0 * f32::from(SHADOW_ROOM)).ceil();
@@ -57,7 +58,7 @@ impl CapsuleWindow {
     pub fn open(screen: &Screen, capsule: WeakEntity<Capsule>, cx: &mut App) -> Option<WindowHandle<Self>> {
         let mut shell = ShellWindow::new(screen.id, size(RESTING, RESTING));
         shell.layer = Layer::Overlay;
-        shell.anchor = Anchor::RIGHT;
+        shell.anchor = EDGES;
         shell.namespace = NAMESPACE;
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
@@ -124,12 +125,12 @@ impl CapsuleWindow {
     }
 
     fn regions(&self, shapes: Vec<Shape>) -> impl IntoElement {
-        let sent = self.sent.clone();
+        let (sent, screen) = (self.sent.clone(), self.screen.clone());
         canvas(
             |_, _, _| {},
-            move |_, (), window, _| {
+            move |_, (), window, cx| {
                 if sent.borrow().as_ref() != Some(&shapes) {
-                    set_blur_region(window, &shapes);
+                    Stage::draw_glass(&screen, EDGES, &shapes, window, cx);
                     window.set_input_region(Some(&region(&shapes)));
                     sent.replace(Some(shapes));
                 }
@@ -254,11 +255,12 @@ impl Render for CapsuleWindow {
         let look = Look { capsule: drawn, swell, muted, rim: output.is_some() };
         let bounds = Bounds::new(point(px(drawn.x), px(drawn.y)), size(px(drawn.w), px(drawn.h)));
         let shapes = vec![Shape::new(bounds, px(drawn.radius))];
-        let theme = Theme::of(cx).clone();
+        let glass_look =
+            shader::Glass { behind: Stage::behind(&self.screen, EDGES, window, cx), theme: Theme::of(cx).clone() };
         let paint_motion = motion.clone();
         let glass = canvas(
             |_, _, _| {},
-            move |bounds, (), window, _| shader::paint(bounds, &look, &paint_motion, &theme, window),
+            move |bounds, (), window, _| shader::paint(bounds, &look, &paint_motion, &glass_look, window),
         )
         .absolute()
         .inset_0();

@@ -164,7 +164,8 @@ sample`). Every ui crate draws with it:
   `overflow_hidden`.
 - Glass that knows what is behind it picks its own darkness, the least that
   keeps main text at 7:1: `Glass::over(backdrop, opacity)`, and
-  `Fillet::over`. The stage does this for pills and panels. `Darkness`
+  `Fillet::over`. The stage does this for pills and panels, and an overlay
+  asks for its backdrop with `Stage::behind`. `Darkness`
   (`framework-ui/stage`) turns a copy of the screen, 64 by 36 pixels, into a
   darkness for each spot. `nova-screen-copy` takes the copy on the graphics
   card. `CopyPlan` says when: after the screen's windows or the focused
@@ -314,8 +315,11 @@ nova_stage::overlay("sound.capsule", cx, |cx| Box::new(cx.new(Capsule::new)));
 An overlay's windows are its own, so it does for them what the stage does
 for panels: it opens each one once per screen (deferred out of the update
 that found the screen, and never at the start of a motion), keeps it only
-as big as what it draws, and passes its shapes to `set_blur_region` and
-`set_input_region` when they change. GPUI redraws a window whenever an
+as big as what it draws, and passes its shapes to `Stage::draw_glass` and
+`set_input_region` when they change. `Stage::draw_glass` sets the blur and
+tells the stage where the overlay's glass is, so a copy of the screen taken
+meanwhile leaves it out; one that covers the whole screen says so with
+`Stage::hide_screen`, and no copy is taken. GPUI redraws a window whenever an
 entity its last frame read notifies, so a window learns that it has nothing
 to draw in a `cx.observe`, and then renders without reading that entity: at
 rest it commits nothing. It resizes only while nothing moves: what is new

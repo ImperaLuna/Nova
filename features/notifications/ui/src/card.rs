@@ -15,7 +15,7 @@ use nova_look::tokens::{
     FONT_MONO, FONT_SIZE, FONT_SIZE_MICRO, FONT_SIZE_SMALL, GAP, ICON_GAP, LABEL_NUDGE, PAD, SHADOW_ROOM, WEIGHT_LABEL,
     WEIGHT_TITLE,
 };
-use nova_look::{Glass, Glyph, RoundButton, Theme};
+use nova_look::{Backdrop, Glass, Glyph, RoundButton, Theme};
 use nova_notifications_api::{Notification, Urgency};
 use std::time::Instant;
 
@@ -28,6 +28,7 @@ pub struct Look<'a> {
     pub slot_top: Pixels,
     pub now: Instant,
     pub wall: i64,
+    pub behind: Option<&'a Backdrop>,
 }
 
 impl Look<'_> {
@@ -51,6 +52,7 @@ pub fn card(look: &Look<'_>, reach: &Reach, measure: impl IntoElement, cx: &App)
     let theme = Theme::of(cx);
     let (entry, presence) = (look.entry, look.presence);
     let key = entry.key;
+    let glass = Glass::new(radius).shadow(presence).over(look.behind.cloned(), presence);
     let (hover, open) = (reach.clone(), reach.clone());
     let content =
         div().absolute().top_0().right_0().w(WIDTH).opacity(presence).child(content(look, reach, cx)).child(measure);
@@ -64,7 +66,7 @@ pub fn card(look: &Look<'_>, reach: &Reach, measure: impl IntoElement, cx: &App)
         .cursor_pointer()
         .on_hover(move |hovered, _, cx| hover.hover(key, *hovered, cx))
         .on_click(move |_, _, cx| open.act(key, Act::Open, cx))
-        .child(Glass::new(radius).shadow(presence).build(cx).absolute().inset_0().opacity(presence))
+        .child(glass.build(cx).absolute().inset_0().opacity(presence))
         .when(entry.held, |card| card.child(div().absolute().inset_0().rounded(radius).bg(theme.hover())))
         .when(entry.notification.urgency == Urgency::Critical, |card| {
             card.child(

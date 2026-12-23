@@ -1,10 +1,11 @@
 use crate::copy_plan::CopyPlan;
+use crate::covers::Covers;
 use crate::darkness::{Darkness, Sight};
 use crate::scenes::{Change, Scene, Scenes};
 use crate::stage;
 use crate::tokens::COPY_DELAY;
 use crate::view::StageView;
-use gpui::{Bounds, Context, Entity, Pixels, SessionLockState, Size, Task, Window};
+use gpui::{AnyWindowHandle, App, Bounds, Context, Entity, Pixels, SessionLockState, Size, Task, Window};
 use nova_look::tokens::{BAR_GAP, BAR_HEIGHT, SHADOW_BLUR, SHADOW_OFFSET};
 use nova_look::{Shape, Theme, Tint};
 use nova_screen_copy::{Problem, ROWS, SmallCopy, Spot};
@@ -20,6 +21,7 @@ pub(crate) struct Behind {
     copying: Option<Task<()>>,
     windows_changed: bool,
     screens_covered: bool,
+    partly_hidden: bool,
     unsupported: bool,
 }
 
@@ -33,9 +35,15 @@ impl Behind {
             copying: None,
             windows_changed: false,
             screens_covered: false,
+            partly_hidden: false,
             unsupported: false,
         }
     }
+}
+
+struct Asked {
+    at: Instant,
+    covering: Vec<Spot>,
 }
 
 enum Seen {
@@ -71,6 +79,35 @@ impl StageView {
         }
     }
 
+    pub fn share_darkness(&self, cx: &mut Context<Self>) {
+        let (id, darkness) = (self.screen.id, self.behind.darkness.clone());
+        if let Some(shades) = stage::shades(cx) {
+            shades.update(cx, |shades, _| shades.add(id, darkness));
+        }
+    }
+
+    pub fn follow_covers(&mut self, covers: Entity<Covers>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.behind.partly_hidden && !covers.read(cx).any(self.screen.id) {
+            self.look_behind(window, cx);
+        } else {
+            self.plan_copy(window, cx);
+        }
+    }
+
+    fn covering(&self, now: Instant, cx: &mut Context<Self>) -> Vec<Spot> {
+        let Some(covers) = stage::covers(cx) else { return Vec::new() };
+        let open: Vec<_> = cx.windows().iter().map(AnyWindowHandle::window_id).collect();
+        covers.update(cx, |covers, _| covers.forget_closed(&open));
+        covers.read(cx).shapes(self.screen.id, now).iter().map(|shape| spot(shape, self.screen.size)).collect()
+    }
+
+    fn darkness_changed(&self, cx: &mut Context<Self>) {
+        cx.notify();
+        if let Some(shades) = stage::shades(cx) {
+            shades.update(cx, |_, cx| cx.notify());
+        }
+    }
+
     pub fn look_behind(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.behind.plan.changed(Instant::now());
         self.plan_copy(window, cx);
@@ -93,13 +130,17 @@ impl StageView {
     fn sees(&self, now: Instant, cx: &Context<Self>) -> Seen {
         if cx.session_lock_state() != SessionLockState::Unlocked {
             Seen::Locked
-        } else if self.panels.read(cx).open.covers(self.screen.id) {
+        } else if self.panels.read(cx).open.covers(self.screen.id) || self.hidden(now, cx) {
             Seen::Covered
         } else if self.moving(now) || self.panel_items().any(|panel| !panel.closed(now) || panel.cover.get()) {
             Seen::Moving
         } else {
             Seen::Clear
         }
+    }
+
+    fn hidden(&self, now: Instant, cx: &App) -> bool {
+        stage::covers(cx).is_some_and(|covers| covers.read(cx).hides(self.screen.id, self.screen.size, now))
     }
 
     fn copy_if_clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -115,7 +156,7 @@ impl StageView {
 
     fn rest(&mut self, now: Instant, cx: &mut Context<Self>) {
         if self.behind.darkness.borrow_mut().rest(now) {
-            cx.notify();
+            self.darkness_changed(cx);
             self.redraw_panel_window(cx);
         }
     }
@@ -124,17 +165,18 @@ impl StageView {
         let Some(copy) = stage::copy_screen(&self.screen.name, cx) else {
             return;
         };
+        let covering = self.covering(asked, cx);
         self.behind.copying = Some(cx.spawn_in(window, async move |stage, cx| {
             let copied = copy.await;
             let _ = stage.update_in(cx, |stage, window, cx| {
                 stage.behind.copying = None;
-                stage.copied(copied, asked, cx);
+                stage.copied(copied, Asked { at: asked, covering }, cx);
                 stage.plan_copy(window, cx);
             });
         }));
     }
 
-    fn copied(&mut self, copied: Result<SmallCopy, Problem>, asked: Instant, cx: &mut Context<Self>) {
+    fn copied(&mut self, copied: Result<SmallCopy, Problem>, asked: Asked, cx: &mut Context<Self>) {
         let now = Instant::now();
         match copied {
             Ok(mut copy) => {
@@ -145,15 +187,17 @@ impl StageView {
                     return;
                 }
                 if self.frames.is_some() {
-                    let took = now.saturating_duration_since(asked).as_secs_f64() * 1000.0;
+                    let took = now.saturating_duration_since(asked.at).as_secs_f64() * 1000.0;
                     eprintln!("INFO nova-ui: copied {} for the glass in {took:.1} ms", self.screen.name);
                 }
-                copy.paint_out(&self.own_spots());
+                let covering = [asked.covering, self.covering(now, cx)].concat();
+                self.see_past(&mut copy, &covering);
                 self.behind.windows_changed = false;
-                self.behind.plan.copied(asked);
+                self.behind.plan.copied(asked.at);
                 let sight = Sight { copy, bar_rows: bar_rows(self.screen.size.height) };
-                if self.behind.darkness.borrow_mut().see(sight, Tint::of(Theme::of(cx)), now) {
-                    cx.notify();
+                let changed = self.behind.darkness.borrow_mut().see(sight, Tint::of(Theme::of(cx)), now);
+                if changed {
+                    self.darkness_changed(cx);
                 }
             }
             Err(problem) => {
@@ -165,6 +209,18 @@ impl StageView {
                 self.rest(now, cx);
             }
         }
+    }
+
+    fn see_past(&mut self, copy: &mut SmallCopy, covering: &[Spot]) {
+        let darkness = self.behind.darkness.borrow();
+        match darkness.seen().filter(|_| !self.behind.windows_changed) {
+            Some(earlier) => {
+                copy.paint_out(&self.own_spots());
+                copy.keep(earlier, covering);
+            }
+            None => copy.paint_out(&[self.own_spots().as_slice(), covering].concat()),
+        }
+        self.behind.partly_hidden = !covering.is_empty();
     }
 
     fn own_spots(&self) -> Vec<Spot> {

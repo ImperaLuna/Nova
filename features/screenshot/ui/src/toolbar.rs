@@ -7,7 +7,7 @@ use nova_look::tokens::{
     BAR_GAP, BAR_HEIGHT as PILL_HEIGHT, DIVIDER_HEIGHT, DIVIDER_WIDTH, FONT_SANS, FONT_SIZE, ICON_GAP, ICON_SIZE,
     WEIGHT_LABEL,
 };
-use nova_look::{Glass, Glyph, Icon, Theme, mix};
+use nova_look::{Backdrop, Glass, Glyph, Icon, Theme, mix};
 use nova_screenshot_api::CaptureMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +100,7 @@ pub struct Look {
 pub fn toolbar(
     layout: &Layout,
     look: &Look,
+    behind: Option<Backdrop>,
     ask: impl Fn(Ask, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> impl IntoElement {
@@ -166,6 +167,7 @@ pub fn toolbar(
         .child(button("close", BUTTON_HEIGHT, false, Glyph::CLOSE, None, Ask::Close));
     Glass::new(glass.size.height / 2.0)
         .shadow(shown)
+        .over(behind, shown)
         .build(cx)
         .absolute()
         .left(glass.origin.x)
