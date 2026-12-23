@@ -23,6 +23,17 @@ impl Sleeping {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Waking {
+    was_off: bool,
+}
+
+impl Waking {
+    pub fn woke(&mut self, off: bool) -> bool {
+        std::mem::replace(&mut self.was_off, off) && !off
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,5 +52,14 @@ mod tests {
         assert!(sleeping.is_off("DP-1") && !sleeping.is_off("DP-2"));
         assert!(sleeping.follow(power("DP-1", true)));
         assert!(!sleeping.is_off("DP-1"));
+    }
+
+    #[test]
+    fn a_window_that_first_finds_its_screen_off_still_notices_it_wake_and_only_once() {
+        let mut waking = Waking::default();
+        assert!(!waking.woke(false), "it was on all along");
+        assert!(!waking.woke(true));
+        assert!(waking.woke(false));
+        assert!(!waking.woke(false));
     }
 }

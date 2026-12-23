@@ -2,7 +2,7 @@ use crate::copy_plan::CopyPlan;
 use crate::covers::Covers;
 use crate::darkness::{Darkness, Sight};
 use crate::scenes::{Change, Scene, Scenes};
-use crate::sleeping::Sleeping;
+use crate::sleeping::{Sleeping, Waking};
 use crate::stage;
 use crate::tokens::COPY_DELAY;
 use crate::view::StageView;
@@ -24,7 +24,7 @@ pub(crate) struct Behind {
     screens_covered: bool,
     partly_hidden: bool,
     unsupported: bool,
-    was_off: bool,
+    waking: Waking,
     logged: Logged,
 }
 
@@ -40,7 +40,7 @@ impl Behind {
             screens_covered: false,
             partly_hidden: false,
             unsupported: false,
-            was_off: false,
+            waking: Waking::default(),
             logged: Logged::Nothing,
         }
     }
@@ -176,12 +176,13 @@ impl StageView {
 
     pub fn follow_power(&mut self, _: Entity<Sleeping>, window: &mut Window, cx: &mut Context<Self>) {
         let off = self.is_off(cx);
-        if std::mem::replace(&mut self.behind.was_off, off) && !off {
+        if self.behind.waking.woke(off) {
             self.look_behind(window, cx);
         }
     }
 
     fn wait_for_the_screen(&mut self) {
+        self.behind.waking.woke(true);
         if std::mem::replace(&mut self.behind.logged, Logged::Waits) != Logged::Waits {
             eprintln!("INFO nova-ui: {} is off, so the glass looks behind it once it is on", self.screen.name);
         }
