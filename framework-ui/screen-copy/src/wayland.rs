@@ -80,7 +80,7 @@ impl Session {
         let until = Instant::now() + patience;
         let mut session = Self { queue, told: Told::default(), handle, screens, memory, until };
         connection.display().sync(&session.handle, ());
-        session.wait_for(|told| told.listed)?;
+        session.wait_for("list its screens", |told| told.listed)?;
         Ok(session)
     }
 
@@ -89,7 +89,7 @@ impl Session {
         named.map(|(output, _)| output.clone()).ok_or_else(|| Problem::Failed(format!("the compositor has no {name}")))
     }
 
-    pub fn wait_for(&mut self, done: impl Fn(&Told) -> bool) -> Result<(), Problem> {
+    pub fn wait_for(&mut self, what: &str, done: impl Fn(&Told) -> bool) -> Result<(), Problem> {
         let lost = |error: &dyn std::fmt::Display| Problem::failed("lost the compositor", error);
         loop {
             self.queue.dispatch_pending(&mut self.told).map_err(|error| lost(&error))?;
@@ -101,23 +101,23 @@ impl Session {
             }
             self.queue.flush().map_err(|error| lost(&error))?;
             if let Some(read) = self.queue.prepare_read() {
-                wait_readable(&read.connection_fd(), self.until)?;
+                wait_readable(&read.connection_fd(), self.until, what)?;
                 read.read().map_err(|error| lost(&error))?;
             }
         }
     }
 
     pub fn wait_drawn(&self, picture: impl AsFd) -> Result<(), Problem> {
-        wait_readable(&picture, self.until)
+        wait_readable(&picture, self.until, "finish drawing the copy")
     }
 }
 
-fn wait_readable(on: &impl AsFd, until: Instant) -> Result<(), Problem> {
+fn wait_readable(on: &impl AsFd, until: Instant, what: &str) -> Result<(), Problem> {
     loop {
         let left = until.saturating_duration_since(Instant::now());
         let timeout = Timespec::try_from(left).map_err(|error| Problem::failed("can't wait that long", error))?;
         match poll(&mut [PollFd::new(on, PollFlags::IN)], Some(&timeout)) {
-            Ok(0) => return Err(Problem::Failed("the compositor took too long".into())),
+            Ok(0) => return Err(Problem::Failed(format!("the compositor took too long to {what}"))),
             Ok(_) => return Ok(()),
             Err(Errno::INTR) => {}
             Err(error) => return Err(Problem::failed("can't wait for the compositor", error)),

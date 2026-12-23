@@ -1,9 +1,11 @@
 mod capture;
 mod gpu;
 mod picture;
+mod power;
 mod wayland;
 
 pub use picture::{COLUMNS, Pixel, ROWS, SmallCopy, Spot};
+pub use power::{Power, follow_power};
 
 use futures::channel::oneshot;
 use gpu::Graphics;

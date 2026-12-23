@@ -17,6 +17,7 @@ mod rules;
 mod satellites;
 mod scenes;
 mod screens;
+mod sleeping;
 mod slots;
 mod stage;
 mod tokens;

@@ -39,8 +39,8 @@ impl CopyPlan {
         self.failed.replace(Failed { at: now, wait }).is_none()
     }
 
-    pub fn worked(&mut self) -> bool {
-        self.failed.take().is_some()
+    pub fn worked(&mut self) {
+        self.failed = None;
     }
 }
 
@@ -122,11 +122,11 @@ mod tests {
         plan.failed(second);
         let third = second + COPY_RETRY_FIRST * 2;
         assert_eq!(plan.due(), Some(third));
-        assert!(plan.worked());
+        plan.worked();
         plan.copied(third);
         assert_eq!(plan.due(), None);
-        assert!(!plan.worked(), "back to normal");
         plan.changed(third);
-        assert_eq!(plan.due(), Some(third + COPY_SPACING));
+        assert_eq!(plan.due(), Some(third + COPY_SPACING), "back to normal");
+        assert!(plan.failed(third), "and the next failure is news");
     }
 }

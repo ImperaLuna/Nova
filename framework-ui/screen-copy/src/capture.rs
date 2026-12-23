@@ -14,7 +14,7 @@ pub fn copy(graphics: &mut Graphics, output: &str) -> Result<SmallCopy, Problem>
     let mut session = Session::open(PATIENCE)?;
     let output = session.output(output)?;
     let frame = session.screens.capture_output(WITHOUT_POINTER, &output, &session.handle, ());
-    session.wait_for(|told| told.offered)?;
+    session.wait_for("offer a copy", |told| told.offered)?;
     let offer = session
         .told
         .offer
@@ -39,7 +39,7 @@ pub fn copy(graphics: &mut Graphics, output: &str) -> Result<SmallCopy, Problem>
     };
     let buffer = params.create_immed(width, height, offer.format, Flags::empty(), &session.handle, ());
     frame.copy(&buffer);
-    session.wait_for(|told| told.ready)?;
+    session.wait_for("draw a frame to copy", |told| told.ready)?;
     // Mesa leaves waiting for the compositor's drawing to whoever reads the memory, and a dma-buf turns readable once it is done:
     // https://docs.kernel.org/driver-api/dma-buf.html#implicit-fence-poll-support
     session.wait_drawn(shared.memory.as_fd())?;

@@ -5,8 +5,10 @@ use crate::registry;
 use crate::rules::{OpenPanels, PanelRules};
 use crate::scenes::Scenes;
 use crate::screens::{Screen, Screens};
+use crate::sleeping::Sleeping;
 use crate::slots::{HOST_SHELL_OVERLAYS, Slots};
 use crate::view::{self, Shared, StageView};
+use futures::StreamExt;
 use gpui::{
     App, AppContext, Bounds, Context, DisplayId, Entity, Global, Pixels, Point, SharedString, Size, Subscription,
     Window, WindowHandle, layer_shell::Anchor,
@@ -14,7 +16,7 @@ use gpui::{
 use nova_daemon_info::Slot;
 use nova_desktop_info::Desktop;
 use nova_look::{Backdrop, Shape};
-use nova_screen_copy::{Copier, Problem, SmallCopy};
+use nova_screen_copy::{Copier, Problem, SmallCopy, follow_power};
 use std::any::Any;
 use std::collections::HashMap;
 
@@ -97,6 +99,7 @@ struct StageState {
     copier: Option<Copier>,
     shades: Entity<Shades>,
     covers: Entity<Covers>,
+    sleeping: Entity<Sleeping>,
     log_frames: bool,
     windows: Vec<(DisplayId, WindowHandle<StageView>)>,
     overlays: Kept<Box<dyn Any>>,
@@ -114,6 +117,7 @@ impl Stage {
         let panels = cx.new(|_| Panels::default());
         let scenes = cx.new(|_| Scenes::default());
         let (shades, covers) = (cx.new(|_| Shades::default()), cx.new(|_| Covers::default()));
+        let sleeping = follow_sleeping(cx);
         let copier = Copier::start().inspect_err(|error| eprintln!("ERROR nova-ui: can't copy screens: {error}")).ok();
         let observers =
             vec![cx.observe(&screens, |_, cx| sync_windows(cx)), cx.observe(&slots, |_, cx| sync_overlays(cx))];
@@ -125,6 +129,7 @@ impl Stage {
             copier,
             shades,
             covers,
+            sleeping,
             log_frames: options.log_frames,
             windows: Vec::new(),
             overlays: Kept::default(),
@@ -297,6 +302,29 @@ pub(crate) fn shades(cx: &App) -> Option<Entity<Shades>> {
     cx.try_global::<StageState>().map(|state| state.shades.clone())
 }
 
+pub(crate) fn sleeping(cx: &App) -> Option<Entity<Sleeping>> {
+    cx.try_global::<StageState>().map(|state| state.sleeping.clone())
+}
+
+fn follow_sleeping(cx: &mut App) -> Entity<Sleeping> {
+    let sleeping = cx.new(|_| Sleeping::default());
+    match follow_power() {
+        Ok(mut changes) => {
+            let sleeping = sleeping.downgrade();
+            cx.spawn(async move |cx| {
+                while let Some(change) = changes.next().await {
+                    if sleeping.update(cx, |sleeping, cx| sleeping.hear(change, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        Err(error) => eprintln!("ERROR nova-ui: can't follow which screens are off: {error}"),
+    }
+    sleeping
+}
+
 pub(crate) fn covers(cx: &App) -> Option<Entity<Covers>> {
     cx.try_global::<StageState>().map(|state| state.covers.clone())
 }
@@ -327,6 +355,7 @@ fn sync_windows(cx: &mut App) {
         screens: state.screens.clone(),
         scenes: state.scenes.clone(),
         covers: state.covers.clone(),
+        sleeping: state.sleeping.clone(),
         log_frames: state.log_frames,
     };
     let screens = shared.screens.clone();
