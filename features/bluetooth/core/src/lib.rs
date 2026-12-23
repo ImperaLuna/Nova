@@ -1,6 +1,7 @@
 mod agent;
 mod bluez;
 mod connecting;
+pub mod managers;
 mod rfkill;
 #[cfg(test)]
 mod tests;
