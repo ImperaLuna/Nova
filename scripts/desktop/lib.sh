@@ -17,8 +17,9 @@ die() {
 
 # Fetches `branch` into origin/<branch> over HTTPS with gh's login. Not
 # over SSH: this desktop's ssh refuses its system config ("Bad owner or
-# permissions"), and the timer that keeps ~/Projects/Nova current fetches
-# the same way. Pushing isn't affected; local sessions don't push.
+# permissions"), and the timer that keeps ~/Projects/Nova-Desktop/Nova
+# current fetches the same way. Pushing isn't affected; local sessions don't
+# push.
 fetch_branch() { # <branch>
   git -C "$main_checkout" -c credential.helper= -c credential.helper='!gh auth git-credential' \
     fetch --quiet "https://github.com/$github_repo.git" "+refs/heads/$1:refs/remotes/origin/$1" ||
