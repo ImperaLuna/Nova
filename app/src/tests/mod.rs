@@ -137,6 +137,8 @@ impl TestDaemon {
     }
 }
 
+const HANDLED_ID: u64 = u64::MAX;
+
 struct Client {
     writer: UnixStream,
     lines: Lines<BufReader<UnixStream>>,
@@ -176,6 +178,18 @@ impl Client {
     }
 
     fn request(&mut self, id: u64, cmd: &str, args: Option<Value>) -> Value {
+        let reply = self.round_trip(id, cmd, args);
+        if cmd == "subscribe" {
+            self.wait_until_handled();
+        }
+        reply
+    }
+
+    fn wait_until_handled(&mut self) {
+        assert_eq!(self.round_trip(HANDLED_ID, "ping", None)["result"], "pong");
+    }
+
+    fn round_trip(&mut self, id: u64, cmd: &str, args: Option<Value>) -> Value {
         let mut message = json!({"v": 2, "id": id, "cmd": cmd});
         if let Some(args) = args {
             message["args"] = args;
