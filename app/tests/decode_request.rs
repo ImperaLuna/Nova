@@ -242,18 +242,16 @@ fn screenshot_request() -> impl Strategy<Value = nova_carrier::Request<nova_scre
 
 fn tray_request() -> impl Strategy<Value = nova_carrier::Request<nova_tray_api::Command>> {
     use nova_tray_api::Command;
-    let command = prop_oneof![
-        (".*", any::<bool>()).prop_map(|(id, hidden)| Command::HideTrayApp { id, hidden }),
-        ".*".prop_map(|address| Command::ActivateTrayItem { address }),
-        ".*".prop_map(|address| Command::TrayMenuPicked { address }),
-        ".*".prop_map(|address| Command::SecondaryActivateTrayItem { address }),
-        (".*", any::<i32>()).prop_map(|(address, id)| Command::TrayMenu { address, id }),
-        (".*", any::<i32>(), any::<u32>()).prop_map(|(address, id, revision)| Command::RunTrayMenuEntry {
-            address,
-            id,
-            revision
-        }),
-    ];
+    let command =
+        prop_oneof![
+            (".*", any::<bool>()).prop_map(|(id, hidden)| Command::HideTrayApp { id, hidden }),
+            ".*".prop_map(|address| Command::ActivateTrayItem { address }),
+            ".*".prop_map(|address| Command::TrayMenuPicked { address }),
+            ".*".prop_map(|address| Command::SecondaryActivateTrayItem { address }),
+            (".*", any::<i32>()).prop_map(|(address, id)| Command::TrayMenu { address, id }),
+            (".*", any::<i32>(), any::<i32>(), ".*")
+                .prop_map(|(address, level, id, label)| Command::RunTrayMenuEntry { address, level, id, label }),
+        ];
     (proptest::option::of(any::<u64>()), command).prop_map(|(id, command)| nova_carrier::Request { id, command })
 }
 

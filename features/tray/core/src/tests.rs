@@ -438,7 +438,6 @@ fn an_item_s_picture_status_and_menu_are_read_for_the_gpui_ui() {
 
     let level = tray.menu_level(&address, 0).unwrap();
     assert_eq!(*shown.lock().unwrap(), [0], "told before it's read");
-    assert_eq!(level.revision, 4);
     let labels: Vec<&str> = level.entries.iter().map(|entry| entry.label.as_str()).collect();
     assert_eq!(
         labels,
@@ -451,17 +450,8 @@ fn an_item_s_picture_status_and_menu_are_read_for_the_gpui_ui() {
     let inner = tray.menu_level(&address, 4).unwrap();
     assert_eq!(inner.entries.iter().map(|entry| entry.id).collect::<Vec<_>>(), [5]);
 
-    tray.run_menu_entry(&address, 3, 4).unwrap();
+    tray.run_menu_entry(&address, 0, 3, "Mute").unwrap();
     assert_eq!(*clicked.lock().unwrap(), [3]);
-    zbus::block_on(async {
-        let iface = app.object_server().interface::<_, Menu>("/MenuBar").await.unwrap();
-        iface.get_mut().await.revision = 5;
-        Menu::layout_updated(iface.signal_emitter(), 5, 0).await.unwrap();
-    });
-    wait_until(WAIT, "the new revision to arrive", || tray.read_of(&address, |read| read.menu_revision) == Ok(Some(5)));
-    let refused = tray.run_menu_entry(&address, 8, 4).unwrap_err();
-    assert!(refused.contains("changed"), "{refused}");
-    assert_eq!(*clicked.lock().unwrap(), [3], "nothing else was clicked");
 
     tray.secondary_activate(&address).unwrap();
     assert_eq!(secondary.load(Ordering::SeqCst), 1);
@@ -469,5 +459,66 @@ fn an_item_s_picture_status_and_menu_are_read_for_the_gpui_ui() {
     drop(app);
     assert_eq!(fixture.next_items(), json!([]));
     assert!(!icon.exists(), "its picture goes with it");
+    tray.stop();
+}
+
+fn superwhisper_menu(language: &str) -> MenuNode {
+    let submenu = || vec![("children-display", OwnedVariant::from(zbus::Str::from("submenu")))];
+    let choice = |id: i32, label: &str| {
+        let on = i32::from(label == language);
+        let radio = vec![("toggle-type", OwnedVariant::from(zbus::Str::from("radio"))), ("toggle-state", on.into())];
+        entry(id, label, radio, vec![])
+    };
+    let languages = vec![choice(1000, "Automatic"), choice(1001, "English")];
+    let settings = entry(41, "Settings…", vec![], vec![]);
+    let top = vec![entry(10, &format!("Language · {language}"), submenu(), languages), separator(40), settings];
+    MenuNode(0, submenu(), top)
+}
+
+#[test]
+fn a_click_lands_in_a_menu_that_was_built_again_but_never_on_another_entry() {
+    let fixture = Fixture::new("rebuilt-menu");
+    let tray = fixture.tray(None);
+    let clicked = Arc::new(Mutex::new(Vec::new()));
+    let app = fixture.connect();
+    let menu =
+        Menu { root: superwhisper_menu("English"), revision: 2, clicked: Arc::clone(&clicked), shown: Arc::default() };
+    zbus::block_on(app.object_server().at("/MenuBar", menu)).unwrap();
+    let item = LookItem {
+        id: "superwhisper".into(),
+        status: "Active".into(),
+        pixmap: (1, 1, vec![255, 0, 0, 255]),
+        secondary: Arc::default(),
+    };
+    serve_item(&app, None, "/StatusNotifierItem", "/StatusNotifierItem", item);
+    let address = format!("{}/StatusNotifierItem", app.unique_name().unwrap());
+    fixture.next_items();
+    let rebuild = |root: MenuNode, revision: u32| {
+        zbus::block_on(async {
+            let iface = app.object_server().interface::<_, Menu>("/MenuBar").await.unwrap();
+            let mut menu = iface.get_mut().await;
+            (menu.root, menu.revision) = (root, revision);
+            drop(menu);
+            Menu::layout_updated(iface.signal_emitter(), revision, 0).await.unwrap();
+        });
+    };
+
+    tray.menu_level(&address, 0).unwrap();
+    rebuild(superwhisper_menu("English"), 3);
+    tray.run_menu_entry(&address, 0, 41, "Settings…").unwrap();
+    tray.menu_level(&address, 10).unwrap();
+    rebuild(superwhisper_menu("English"), 4);
+    tray.run_menu_entry(&address, 10, 1000, "Automatic").unwrap();
+    assert_eq!(*clicked.lock().unwrap(), [41, 1000]);
+
+    let mut other = superwhisper_menu("Automatic");
+    other.2[2] = entry(41, "Quit Superwhisper", vec![], vec![]);
+    rebuild(other, 5);
+    let refused = tray.run_menu_entry(&address, 0, 41, "Settings…").unwrap_err();
+    assert!(refused.contains("no longer has"), "{refused}");
+    for (level, id, label) in [(10, 41, "Quit Superwhisper"), (0, 10, "Language · Automatic"), (0, 40, "")] {
+        assert!(tray.run_menu_entry(&address, level, id, label).is_err(), "{label:?} can't be clicked in {level}");
+    }
+    assert_eq!(*clicked.lock().unwrap(), [41, 1000], "nothing else was clicked");
     tray.stop();
 }

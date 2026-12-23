@@ -11,19 +11,20 @@ type Node = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
 
 pub async fn level(connection: &Connection, bus: &str, path: &str, id: i32) -> zbus::Result<TrayMenuLevel> {
     let _ = connection.call_method(Some(bus), path, Some(MENU_INTERFACE), "AboutToShow", &(id,)).await;
+    shown_level(connection, bus, path, id).await
+}
+
+pub async fn shown_level(connection: &Connection, bus: &str, path: &str, id: i32) -> zbus::Result<TrayMenuLevel> {
     let no_names: &[&str] = &[];
     let reply =
         connection.call_method(Some(bus), path, Some(MENU_INTERFACE), "GetLayout", &(id, 1i32, no_names)).await?;
-    let (revision, (_, _, children)): (u32, Node) = reply.body().deserialize()?;
-    Ok(TrayMenuLevel { revision, entries: entries(children) })
+    let (_, (_, _, children)): (u32, Node) = reply.body().deserialize()?;
+    Ok(TrayMenuLevel { entries: entries(children) })
 }
 
-pub async fn revision(connection: &Connection, bus: &str, path: &str) -> zbus::Result<u32> {
-    let no_names: &[&str] = &[];
-    let reply =
-        connection.call_method(Some(bus), path, Some(MENU_INTERFACE), "GetLayout", &(0i32, 0i32, no_names)).await?;
-    let (revision, _): (u32, Node) = reply.body().deserialize()?;
-    Ok(revision)
+pub fn can_click(level: &TrayMenuLevel, id: i32, label: &str) -> bool {
+    let entry = level.entries.iter().find(|entry| entry.id == id);
+    entry.is_some_and(|entry| entry.label == label && entry.enabled && !entry.separator && !entry.submenu)
 }
 
 pub async fn click(connection: &Connection, bus: &str, path: &str, id: i32) -> zbus::Result<()> {

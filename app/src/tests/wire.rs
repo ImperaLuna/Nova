@@ -464,8 +464,9 @@ fn tray_lines() -> Vec<serde_json::Result<String>> {
             id: Some(32),
             command: nova_tray_api::Command::RunTrayMenuEntry {
                 address: ":1.42/StatusNotifierItem".into(),
+                level: 5,
                 id: 7,
-                revision: 3,
+                label: "Kitchen speaker".into(),
             },
         }),
         encode(Response { id: 31, outcome: Outcome::Result(serde_json::to_value(tray_menu_level()).unwrap()) }),

@@ -115,12 +115,16 @@ impl TrayMenu {
         cx.notify();
     }
 
+    fn level_id(&self) -> i32 {
+        self.stack.last().copied().unwrap_or(0)
+    }
+
     fn read(&mut self, cx: &mut Context<Self>) {
         let Some(entry) = &self.entry else { return };
         if !entry.has_menu {
             return;
         }
-        let id = self.stack.last().copied().unwrap_or(0);
+        let id = self.level_id();
         let reply = Daemon::call::<TrayMenuLevel>(Command::TrayMenu { address: entry.address.clone(), id }, cx);
         self.asking = Some(cx.spawn(async move |menu, cx| {
             let level = reply.await;
@@ -157,8 +161,12 @@ impl TrayMenu {
 
     fn run(&mut self, picked: &TrayMenuEntry, cx: &mut Context<Self>) {
         let Some(entry) = &self.entry else { return };
-        let command =
-            Command::RunTrayMenuEntry { address: entry.address.clone(), id: picked.id, revision: self.level.revision };
+        let command = Command::RunTrayMenuEntry {
+            address: entry.address.clone(),
+            level: self.level_id(),
+            id: picked.id,
+            label: picked.label.clone(),
+        };
         let reply = Daemon::call::<()>(command, cx);
         let flips = picked.toggle != Toggle::None;
         self.running = Some(cx.spawn(async move |menu, cx| {

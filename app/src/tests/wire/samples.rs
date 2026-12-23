@@ -494,7 +494,6 @@ pub(super) fn tray_menu_level() -> nova_tray_api::TrayMenuLevel {
         submenu: false,
     };
     TrayMenuLevel {
-        revision: 3,
         entries: vec![
             entry(1, "_Show Spotify"),
             TrayMenuEntry { separator: true, ..entry(2, "") },

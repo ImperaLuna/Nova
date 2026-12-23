@@ -29,11 +29,8 @@ pub(crate) async fn serve(shared: &Arc<Shared>, bus: Bus, ready: &std::sync::mps
 pub(crate) const LOOK_SIGNALS: [&str; 5] = ["NewIcon", "NewAttentionIcon", "NewStatus", "NewIconThemePath", "NewMenu"];
 
 pub(crate) async fn follow_looks(shared: &Arc<Shared>, connection: &Connection) -> zbus::Result<()> {
-    let signals = |interface: &'static str| {
-        MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(interface).build()
-    };
-    let mut items = MessageStream::for_match_rule(signals(ITEM_INTERFACE)?, connection, None).await?;
-    let mut menus = MessageStream::for_match_rule(signals(menu::MENU_INTERFACE)?, connection, None).await?;
+    let signals = MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(ITEM_INTERFACE).build()?;
+    let mut items = MessageStream::for_match_rule(signals, connection, None).await?;
     let (following, connection) = (Arc::clone(shared), connection.clone());
     std::thread::spawn(move || {
         zbus::block_on(async {
@@ -44,20 +41,6 @@ pub(crate) async fn follow_looks(shared: &Arc<Shared>, connection: &Connection) 
                 };
                 if LOOK_SIGNALS.contains(&member.as_str()) {
                     following.look_changed(&connection, sender.as_str(), path.as_str()).await;
-                }
-            }
-        });
-    });
-    let following = Arc::clone(shared);
-    std::thread::spawn(move || {
-        zbus::block_on(async {
-            while let Some(Ok(message)) = next_unless_stopped(&mut menus, &following.stop).await {
-                let header = message.header();
-                let (Some(sender), Some(path)) = (header.sender(), header.path()) else { continue };
-                if header.member().is_some_and(|member| member.as_str() == "LayoutUpdated")
-                    && let Ok((revision, _parent)) = message.body().deserialize::<(u32, i32)>()
-                {
-                    following.saw_revision(sender.as_str(), path.as_str(), revision);
                 }
             }
         });
