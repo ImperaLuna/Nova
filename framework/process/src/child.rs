@@ -7,6 +7,7 @@ use std::process::{Child, ChildStderr, Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+const STOP_SIGNALS: [libc::c_int; 2] = [libc::SIGINT, libc::SIGTERM];
 const MAX_ERROR_BYTES: usize = 4096;
 pub const DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -93,10 +94,17 @@ pub fn wait_for_exit(pid: u32) -> std::io::Result<()> {
 
 pub fn die_with_novad(command: &mut Command, signal: libc::c_int) {
     let novad = std::process::id();
-    // SAFETY: the closure runs between fork and exec and only calls prctl
-    // and getppid, which take no pointers and are async-signal-safe.
+    // SAFETY: the closure runs between fork and exec and only calls signal,
+    // prctl and getppid, which take no pointers and are async-signal-safe.
     unsafe {
         command.pre_exec(move || {
+            // A shell without job control starts `nova &` with SIGINT ignored, and an ignored signal stays ignored
+            // across fork and exec: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_12
+            for stop in STOP_SIGNALS {
+                if libc::signal(stop, libc::SIG_DFL) == libc::SIG_ERR {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
             // The death signal comes when the thread that forked the child ends, not the process:
             // https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html
             if libc::prctl(libc::PR_SET_PDEATHSIG, signal) == -1 {
@@ -230,6 +238,30 @@ mod tests {
         let mut command = Command::new("echo");
         command.arg("hello");
         assert_eq!(stdout_within(command, Duration::from_secs(5)).unwrap(), b"hello\n");
+    }
+
+    #[test]
+    fn a_child_hears_the_stop_signals_even_when_novad_ignores_them() {
+        for stop in STOP_SIGNALS {
+            let mut command = Command::new("sh");
+            let script = format!("trap 'exit 7' INT TERM; echo; {}", nova_test_support::until_the_tests_end());
+            command.args(["-c", &script]).stdout(Stdio::piped());
+            // SAFETY: the closure only calls signal, which is async-signal-safe.
+            unsafe {
+                command.pre_exec(move || {
+                    libc::signal(stop, libc::SIG_IGN);
+                    Ok(())
+                });
+            }
+            die_with_novad(&mut command, stop);
+            let mut child = command.spawn().unwrap();
+            child.stdout.take().unwrap().read_exact(&mut [0; 1]).unwrap();
+            // SAFETY: kill only sends a signal.
+            unsafe { libc::kill(child.id().cast_signed(), stop) };
+            let status = wait_within(&mut child, Duration::from_secs(5)).unwrap();
+            kill_and_reap(&mut child);
+            assert_eq!(status.and_then(|status| status.code()), Some(7), "signal {stop}");
+        }
     }
 
     #[test]
