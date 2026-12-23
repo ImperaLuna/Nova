@@ -48,6 +48,18 @@ impl Fixture {
         self.notes = start(&self.dir, &self.hub);
     }
 
+    fn lock_store(&self, locked: bool) {
+        let mode = if locked { 0o500 } else { 0o700 };
+        std::fs::set_permissions(&self.notes.store.folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn names_in(&self, folder: &str) -> Vec<String> {
+        let entries = std::fs::read_dir(self.dir.join(folder)).unwrap();
+        let mut names: Vec<String> = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
     fn shown(&self) -> nova_notes_api::Notes {
         snapshot(&lock(&self.notes.state))
     }
@@ -641,4 +653,23 @@ fn deleting_leaves_a_file_that_stopped_being_the_note_s() {
     fixture.notes.trash_deleted().unwrap();
     assert_eq!(std::fs::read(fixture.file("Today.txt")).unwrap(), b"\xff\xfe theirs");
     assert!(!fixture.soft_file(&id).exists());
+}
+
+#[test]
+fn a_note_goes_to_the_trash_whole_or_not_at_all() {
+    let fixture = Fixture::new("trash-half");
+    let id = fixture.written("Today", "text");
+    fixture.notes.save(&id).unwrap();
+    fixture.notes.delete(&id).unwrap();
+    fixture.lock_store(true);
+    let refused = fixture.notes.trash_deleted();
+    fixture.lock_store(false);
+    assert_eq!(refused.unwrap_err(), "Cannot write to ~/share/Trash");
+    assert_eq!(fixture.file_text("Today.txt"), "text");
+    assert!(fixture.soft_file(&id).exists() && fixture.note(&id).saved);
+    assert_eq!((fixture.names_in("share/Trash/files"), fixture.names_in("share/Trash/info")), (vec![], vec![]));
+    fixture.notes.delete(&id).unwrap();
+    fixture.notes.trash_deleted().unwrap();
+    assert_eq!(fixture.names_in("share/Trash/files"), [format!("{id}.json"), "Today.txt".into()]);
+    assert_eq!(fixture.names_in("Documents/Notes"), Vec::<String>::new());
 }

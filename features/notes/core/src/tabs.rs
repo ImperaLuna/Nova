@@ -1,6 +1,7 @@
 use crate::note::{Kept, Note};
 use crate::{LOG_SOURCE, Notes, State, no_note, now, trash};
 use nova_notes_api::{NOTE_COLORS, NOTES_MAX};
+use std::path::Path;
 
 pub(crate) struct Deleted {
     pub id: String,
@@ -135,10 +136,7 @@ impl Notes {
             .filter(|file| !file.apart)
             .zip(self.folder.as_ref().ok())
             .and_then(|(file, folder)| file.path_in(folder));
-        let moved = file
-            .map_or(Ok(()), |file| trash::put(&self.sources.trash, &file))
-            .and_then(|()| trash::put(&self.sources.trash, &self.store.path(&deleted.id)));
-        match moved {
+        match self.trash_both(file.as_deref(), &self.store.path(&deleted.id)) {
             Ok(()) => {
                 state.notes.remove(&deleted.id);
                 state.session.forget(&deleted.id);
@@ -152,5 +150,16 @@ impl Notes {
                 Err(problem)
             }
         }
+    }
+
+    fn trash_both(&self, file: Option<&Path>, soft: &Path) -> std::io::Result<()> {
+        let file = file.map_or(Ok(None), |file| trash::put(&self.sources.trash, file))?;
+        let moved = trash::put(&self.sources.trash, soft).map(drop);
+        if moved.is_err()
+            && let Some(Err(e)) = file.map(trash::Trashed::put_back)
+        {
+            self.logger.warn(LOG_SOURCE, &format!("can't take a note's file back out of the trash: {e}"));
+        }
+        moved
     }
 }

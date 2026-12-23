@@ -87,6 +87,13 @@ pub(crate) fn save(note: &Note, folder: &Path) -> std::io::Result<SavedAs> {
     Ok(SavedAs { folder: folder.to_owned(), name, stem, holds: fingerprint(&note.text), apart: false })
 }
 
+pub(crate) fn remove(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
 fn place(note: &Note, folder: &Path, stem: &str, temporary: &Path) -> std::io::Result<String> {
     let own = note.file.as_ref().filter(|file| !file.apart).and_then(|file| Some((file, file.path_in(folder)?)));
     let unchanged = |file: &SavedAs, path: &Path| look(path, &file.holds) == Found::Same;
