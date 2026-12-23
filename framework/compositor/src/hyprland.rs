@@ -1,7 +1,11 @@
+mod layer_rule;
+
 use super::Backend;
+use layer_rule::LayerRule;
 use nova_desktop_info::{
     Capability, Desktop, FocusedWindow, HYPRLAND_LOCK_RESTORE, Output, Workspace as NovaWorkspace, WorkspaceId,
 };
+use nova_log::Logger;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,6 +28,7 @@ const CAPABILITIES: &[Capability] = &[
 const EVENTS_SOCKET: &str = ".socket2.sock";
 const REQUEST_SOCKET: &str = ".socket.sock";
 const EVENT_SEPARATOR: &str = ">>";
+const CONFIG_RELOADED: &str = "configreloaded";
 const SPECIAL_PREFIX: &str = "special:";
 const ADDRESS_PREFIX: &str = "0x";
 const FULLSCREEN_MODE: u8 = 2;
@@ -39,7 +44,7 @@ const ACTIVE_WINDOW: &str = "j/activewindow";
 const DEVICES: &str = "j/devices";
 const GET_OPTION: &str = "j/getoption";
 
-const DISPATCHED: &str = "ok";
+const ACCEPTED: &str = "ok";
 
 pub fn socket_dir(runtime_dir: &Path, instance: &std::ffi::OsStr) -> PathBuf {
     runtime_dir.join("hypr").join(instance)
@@ -47,11 +52,12 @@ pub fn socket_dir(runtime_dir: &Path, instance: &std::ffi::OsStr) -> PathBuf {
 
 pub struct Hyprland {
     dir: PathBuf,
+    layer_rule: LayerRule,
 }
 
 impl Hyprland {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self { dir, layer_rule: LayerRule::default() }
     }
 
     fn request(&self, request: &str) -> Result<String, String> {
@@ -100,7 +106,7 @@ impl Hyprland {
 
     fn dispatch(&self, action: &Action) -> Result<(), String> {
         match self.request(&format!("dispatch {}", action.dispatcher()))?.trim() {
-            DISPATCHED => Ok(()),
+            ACCEPTED => Ok(()),
             error => Err(format!("Hyprland: {error}")),
         }
     }
@@ -153,11 +159,16 @@ impl Backend for Hyprland {
         CAPABILITIES
     }
 
-    fn watch(&self, report: &mut dyn FnMut(Desktop)) -> Result<(), String> {
+    fn prepare(&self, logger: &Logger) -> Result<(), String> {
+        self.layer_rule.set(&mut |request| self.request(request), logger)
+    }
+
+    fn watch(&self, logger: &Logger, report: &mut dyn FnMut(Desktop)) -> Result<(), String> {
         let path = self.dir.join(EVENTS_SOCKET);
         let stream =
             UnixStream::connect(&path).map_err(|e| format!("can't reach Hyprland at {}: {e}", path.display()))?;
         let mut ask = |request: &str| self.request(request);
+        self.layer_rule.set(&mut ask, logger)?;
         let mut state = State::load(&mut ask)?;
         report(state.desktop());
         let mut reader = BufReader::new(stream);
@@ -167,7 +178,11 @@ impl Backend for Hyprland {
             if reader.read_line(&mut line).map_err(|e| format!("can't read Hyprland's events: {e}"))? == 0 {
                 return Ok(());
             }
-            state.apply(line.trim_end_matches('\n'));
+            let event = line.trim_end_matches('\n');
+            if event.split_once(EVENT_SEPARATOR).is_some_and(|(name, _)| name == CONFIG_RELOADED) {
+                self.layer_rule.set(&mut ask, logger)?;
+            }
+            state.apply(event);
             if reader.buffer().is_empty() {
                 state.catch_up(&mut ask)?;
                 report(state.desktop());
@@ -378,7 +393,7 @@ impl State {
         let Some((event, data)) = line.split_once(EVENT_SEPARATOR) else { return };
         match event {
             "workspacev2" | "focusedmonv2" | "createworkspacev2" | "destroyworkspacev2" | "moveworkspacev2"
-            | "renameworkspace" | "monitoraddedv2" | "monitorremovedv2" | "configreloaded" | "activespecialv2" => {
+            | "renameworkspace" | "monitoraddedv2" | "monitorremovedv2" | CONFIG_RELOADED | "activespecialv2" => {
                 self.stale_workspaces = true;
             }
             "changeworkspaceid" => {

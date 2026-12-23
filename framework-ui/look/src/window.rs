@@ -4,7 +4,6 @@ use gpui::{
     point, px,
 };
 
-pub const NAMESPACE_PREFIX: &str = "nova-";
 pub const NAMESPACE: &str = "nova-shell";
 pub const APP_ID: &str = "nova";
 // Without -1 Hyprland moves the stage down by the bar's reserved space:
@@ -82,6 +81,7 @@ pub fn lock_surface(display: DisplayId, size: Size<Pixels>) -> WindowOptions {
 mod tests {
     use super::*;
     use gpui::size;
+    use nova_desktop_info::NAMESPACE_PREFIX;
 
     #[test]
     fn every_shell_window_draws_at_the_screen_s_rate() {
