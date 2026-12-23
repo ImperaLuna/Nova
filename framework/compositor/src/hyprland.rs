@@ -86,6 +86,18 @@ impl Hyprland {
         serde_json::from_str(&answer).map_err(|e| format!("Hyprland sent odd windows ({e})"))
     }
 
+    // `name:` finds a workspace by its address, which stays when it is renamed:
+    // https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/state/workspace/Resolver.cpp#L140-L149
+    fn workspace_target(&self, workspace: &NovaWorkspace) -> Result<String, String> {
+        if workspace.id > 0 {
+            return Ok(workspace.id.to_string());
+        }
+        let known: Vec<Workspace> = query(&mut |request| self.request(request), WORKSPACES)?;
+        let found = known.into_iter().find(|candidate| candidate.id == workspace.id);
+        let found = found.ok_or_else(|| format!("Hyprland has no workspace {:?} any more", workspace.name))?;
+        Ok(format!("name:{}", found.address))
+    }
+
     fn dispatch(&self, action: &Action) -> Result<(), String> {
         match self.request(&format!("dispatch {}", action.dispatcher()))?.trim() {
             DISPATCHED => Ok(()),
@@ -132,10 +144,6 @@ fn lua_string(text: &str) -> String {
     quoted
 }
 
-fn workspace_target(workspace: &NovaWorkspace) -> String {
-    if workspace.id > 0 { workspace.id.to_string() } else { format!("name:{}", workspace.name) }
-}
-
 impl Backend for Hyprland {
     fn name(&self) -> &'static str {
         NAME
@@ -171,7 +179,7 @@ impl Backend for Hyprland {
         if workspace.special {
             return self.dispatch(&Action::ToggleSpecial(workspace.name.clone()));
         }
-        self.dispatch(&Action::FocusWorkspace(workspace_target(workspace)))
+        self.dispatch(&Action::FocusWorkspace(self.workspace_target(workspace)?))
     }
 
     fn focus_output(&self, output: &Output) -> Result<(), String> {
