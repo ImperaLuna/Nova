@@ -117,20 +117,6 @@
           cargoArtifacts = craneLib.buildDepsOnly common;
         };
 
-      # share/nova under `prefix`: what nova finds next to its binary
-      # (nova-paths). Copied in after the Rust build, so UI edits don't
-      # recompile nova.
-      installShare = lib: prefix: ''
-        mkdir -p ${prefix}/share/nova
-        cp -r --no-preserve=mode ${
-          lib.fileset.toSource {
-            root = ./features;
-            fileset = daemonFeatures lib;
-          }
-        } ${prefix}/share/nova/features
-        cp -r --no-preserve=mode ${./themes} ${prefix}/share/nova/themes
-      '';
-
       # The nova binary (CLI and daemon), feature manifests, themes and the
       # systemd unit.
       novaFor =
@@ -161,20 +147,25 @@
                   mainProgram = "nova";
                 };
               }
-              (
-                ''
-                  install -Dm755 -t $out/bin ${bin}/bin/*
-                ''
-                + installShare pkgs.lib "$out"
-                + ''
-                  install -Dm644 ${./packaging/systemd/nova.service.in} $out/lib/systemd/user/nova.service
-                  substituteInPlace $out/lib/systemd/user/nova.service \
-                    --replace-fail @nova@ $out/bin/nova
-                  install -Dm644 ${./packaging/systemd/app-.service.d/nova.conf} $out/lib/systemd/user/app-.service.d/nova.conf
-                  install -Dm644 -t $out/lib/udev/rules.d ${./features/peripherals/udev}/*.rules
-                  install -Dm644 ${./packaging/icon.svg} $out/share/icons/hicolor/scalable/apps/nova.svg
-                ''
-              );
+              # share/nova is what nova finds next to its binary (nova-paths),
+              # copied in after the Rust build, so UI edits don't recompile nova.
+              ''
+                install -Dm755 -t $out/bin ${bin}/bin/*
+                mkdir -p $out/share/nova
+                cp -r --no-preserve=mode ${
+                  pkgs.lib.fileset.toSource {
+                    root = ./features;
+                    fileset = daemonFeatures pkgs.lib;
+                  }
+                } $out/share/nova/features
+                cp -r --no-preserve=mode ${./themes} $out/share/nova/themes
+                install -Dm644 ${./packaging/systemd/nova.service.in} $out/lib/systemd/user/nova.service
+                substituteInPlace $out/lib/systemd/user/nova.service \
+                  --replace-fail @nova@ $out/bin/nova
+                install -Dm644 ${./packaging/systemd/app-.service.d/nova.conf} $out/lib/systemd/user/app-.service.d/nova.conf
+                install -Dm644 -t $out/lib/udev/rules.d ${./features/peripherals/udev}/*.rules
+                install -Dm644 ${./packaging/icon.svg} $out/share/icons/hicolor/scalable/apps/nova.svg
+              '';
         };
 
       # The UI side on pkgs: the nova-ui program and its checks, built from
@@ -186,37 +177,6 @@
           craneLib = crane.mkLib pkgs;
           src = uiSrc pkgs.lib;
         };
-
-      # The release archive install.sh fetches on other distros:
-      # nova-<cpu>-linux.tar.gz with bin/nova (static, musl) and share/nova,
-      # laid out like the prefix it unpacks into. Tests ran in the regular build; this one skips them.
-      distFor =
-        pkgs:
-        let
-          inherit (rustFor pkgs.pkgsStatic) craneLib common;
-          bin = craneLib.buildPackage (
-            common
-            // {
-              cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = false; });
-              doCheck = false;
-            }
-          );
-          name = "nova-${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux";
-        in
-        pkgs.runCommand "${name}-${version}" { } (
-          ''
-            mkdir -p tree $out
-            cp -r ${bin}/bin tree/
-            # Store files are read-only; an upgrade has to replace share/nova.
-            chmod -R u+w tree
-          ''
-          + installShare pkgs.lib "tree"
-          + ''
-            tar -C tree --sort=name --owner=0 --group=0 --numeric-owner --mtime=@1 -c bin share \
-              | gzip -n > $out/${name}.tar.gz
-            (cd $out && sha256sum ${name}.tar.gz > ${name}.tar.gz.sha256)
-          ''
-        );
 
     in
     {
@@ -236,8 +196,6 @@
         inherit (uiFor pkgs) nova-ui;
         # What the `nova-files` feature installs.
         nova-files = nova-files.packages.${pkgs.stdenv.hostPlatform.system}.default;
-        # .github/workflows/release.yml attaches this to a GitHub release.
-        dist = distFor pkgs;
       });
 
       checks = forAllSystems (
@@ -286,9 +244,6 @@
                 ];
               }
             );
-          # The release archive, so it can't break unnoticed before a tag.
-          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) dist;
-
           clippy =
             let
               inherit (rustFor pkgs) craneLib common cargoArtifacts;
@@ -397,23 +352,6 @@
             pkgs.writeText "nova-nix-modules" (
               report (evalWith [ "nvidia" ] [ ]) + report (evalWith [ "modesetting" ] [ ])
             );
-
-          # install.sh: shellcheck, and a run against a fake release.
-          install-script =
-            pkgs.runCommand "nova-install-script"
-              {
-                nativeBuildInputs = [
-                  pkgs.shellcheck
-                  pkgs.curl
-                ];
-              }
-              ''
-                cp ${./install.sh} install.sh && cp ${./scripts/test-install.sh} test-install.sh
-                shellcheck install.sh test-install.sh
-                patchShebangs test-install.sh
-                ./test-install.sh install.sh
-                touch $out
-              '';
 
           # The stack keeper's script (scripts/stack.sh): shellcheck, and its
           # tests on a throwaway stack with a local remote.
@@ -549,13 +487,13 @@
               touch $out
             '';
 
-          # The blur rules `nova setup` writes for niri, against this niri.
+          # The blur rules for niri, against this niri.
           niri-rules = pkgs.runCommand "nova-niri-rules" { nativeBuildInputs = [ pkgs.niri ]; } ''
             niri validate -c ${./packaging/compositor/niri.kdl}
             touch $out
           '';
 
-          # The rules `nova setup` writes for Hyprland, in both of its config
+          # The rules for Hyprland, in both of its config
           # formats, against this Hyprland. It refuses to start as root,
           # which a sandboxed build may look like.
           hyprland-rules = pkgs.runCommand "nova-hyprland-rules" { nativeBuildInputs = [ pkgs.hyprland ]; } ''

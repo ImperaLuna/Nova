@@ -7,38 +7,18 @@ const OS_RELEASE: &[&str] = &["etc/os-release", "usr/lib/os-release"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Distro {
     NixOs,
-    Arch,
-    Fedora,
-    Debian,
     Other(String),
 }
 
 impl Distro {
-    pub fn packages_key(&self) -> Option<&'static str> {
-        match self {
-            Self::NixOs => Some("nix"),
-            Self::Arch => Some("arch"),
-            Self::Fedora => Some("fedora"),
-            Self::Debian => Some("debian"),
-            Self::Other(_) => None,
-        }
-    }
-
     fn from_os_release(text: &str) -> Self {
         let field = |name: &str| novad::checks::os_release_field(text, name).unwrap_or_default();
         let id = field("ID");
         let like = field("ID_LIKE");
-        std::iter::once(id.as_str()).chain(like.split_whitespace()).find_map(Self::known).unwrap_or(Self::Other(id))
-    }
-
-    fn known(id: &str) -> Option<Self> {
-        match id {
-            "nixos" => Some(Self::NixOs),
-            "arch" => Some(Self::Arch),
-            "fedora" => Some(Self::Fedora),
-            "debian" | "ubuntu" => Some(Self::Debian),
-            _ => None,
+        if std::iter::once(id.as_str()).chain(like.split_whitespace()).any(|id| id == "nixos") {
+            return Self::NixOs;
         }
+        Self::Other(id)
     }
 }
 
@@ -46,9 +26,6 @@ impl fmt::Display for Distro {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NixOs => f.write_str("NixOS"),
-            Self::Arch => f.write_str("Arch"),
-            Self::Fedora => f.write_str("Fedora"),
-            Self::Debian => f.write_str("Debian"),
             Self::Other(id) if id.is_empty() => f.write_str("an unknown distro"),
             Self::Other(id) => write!(f, "{id}"),
         }
@@ -103,32 +80,21 @@ pub mod tests {
     fn distros_are_read_from_id_then_id_like() {
         let distro = Distro::from_os_release;
         assert_eq!(distro("NAME=NixOS\nID=nixos\n"), Distro::NixOs);
-        assert_eq!(distro("ID=arch\n"), Distro::Arch);
-        assert_eq!(distro("ID=manjaro\nID_LIKE=arch\n"), Distro::Arch);
-        assert_eq!(distro("ID=cachyos\nID_LIKE=\"arch\"\n"), Distro::Arch);
-        assert_eq!(distro("ID=\"fedora\"\n"), Distro::Fedora);
-        assert_eq!(distro("ID=nobara\nID_LIKE=\"rhel centos fedora\"\n"), Distro::Fedora);
-        assert_eq!(distro("ID=pop\nID_LIKE=\"ubuntu debian\"\n"), Distro::Debian);
+        assert_eq!(distro("ID=mine\nID_LIKE=\"nixos\"\n"), Distro::NixOs);
         assert_eq!(distro("ID=gentoo\n"), Distro::Other("gentoo".into()));
         assert_eq!(distro(""), Distro::Other(String::new()));
-        assert_eq!(Distro::Other("gentoo".into()).packages_key(), None);
-        let keys: Vec<_> = [Distro::NixOs, Distro::Arch, Distro::Fedora, Distro::Debian]
-            .iter()
-            .map(|distro| distro.packages_key().unwrap())
-            .collect();
-        assert_eq!(keys, nova_features::DISTROS);
     }
 
     #[test]
     fn a_hybrid_laptop_has_both_gpus() {
-        let root = FakeRoot::new("hybrid", "ID=arch\n", &["0x8086", "0x10de"], true);
+        let root = FakeRoot::new("hybrid", "ID=nixos\n", &["0x8086", "0x10de"], true);
         let host = Host::detect(&root.0);
-        assert_eq!(host, Host { distro: Distro::Arch, gpus: vec![Gpu::Intel, Gpu::Nvidia], nvidia_driver: true });
+        assert_eq!(host, Host { distro: Distro::NixOs, gpus: vec![Gpu::Intel, Gpu::Nvidia], nvidia_driver: true });
     }
 
     #[test]
     fn unknown_vendors_and_missing_files_are_no_gpu() {
-        let root = FakeRoot::new("vm", "ID=debian\n", &["0x1af4"], false);
+        let root = FakeRoot::new("vm", "", &["0x1af4"], false);
         let host = Host::detect(&root.0);
         assert_eq!(host.gpus, vec![]);
         assert!(!host.nvidia_driver);
@@ -141,7 +107,7 @@ pub mod tests {
         let root = FakeRoot::new("usr-lib", "", &[], false);
         std::fs::remove_file(root.0.join("etc/os-release")).unwrap();
         std::fs::create_dir_all(root.0.join("usr/lib")).unwrap();
-        std::fs::write(root.0.join("usr/lib/os-release"), "ID=fedora\n").unwrap();
-        assert_eq!(Host::detect(&root.0).distro, Distro::Fedora);
+        std::fs::write(root.0.join("usr/lib/os-release"), "ID=nixos\n").unwrap();
+        assert_eq!(Host::detect(&root.0).distro, Distro::NixOs);
     }
 }

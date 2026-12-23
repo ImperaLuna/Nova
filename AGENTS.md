@@ -1,8 +1,8 @@
 # Nova
 
 A desktop shell (bar, launcher, notifications, panels) for Wayland. Niri on
-NixOS first, Hyprland and other distros after. Priorities, in order: looks and
-feature completeness, then modularity and portability, then performance.
+NixOS first, Hyprland after. Priorities, in order: looks and feature
+completeness, then modularity and portability, then performance.
 
 `README.md` is written by hand by the maintainer. Don't edit it.
 
@@ -18,8 +18,7 @@ This file is the only agent instruction file. Don't add a `CLAUDE.md` or
   feature has its own api crate and its own module in novad. Clients
   subscribe to the topics they need. Sound too: novad's sound core
   (`features/sound/core`) follows PipeWire through its PulseAudio socket
-  with a pure Rust client, since a library that links PipeWire would break
-  the static musl build.
+  with a pure Rust client, never a library that links PipeWire.
 - The UI checks capabilities that novad reports, never which compositor is
   running (no `isNiri`).
 - A feature is `features/<id>/feature.toml`, the single source of truth for
@@ -84,17 +83,16 @@ that may use GPUI: `app-ui/`, `framework-ui/` and each feature's `ui`.
   itself is part of the framework.
 - `app/`: wiring only. It starts everything and lists the features. The
   `nova` binary (`app/src/bin/nova`) parses the command line and keeps the
-  commands that run Nova itself (start, restart, quit, setup, doctor,
-  config, claude-statusline, daemon).
+  commands that run Nova itself (start, restart, quit, doctor, config,
+  claude-statusline, daemon).
 - `app-ui/`: wiring only, for the UI side. The `nova-ui` binary starts GPUI
   and what plugs into it.
 
 Each side is its own cargo workspace with its own `Cargo.lock`: the daemon
 side's at the repo root, the UI side's at `app-ui/Cargo.toml`. GPUI brings
-hundreds of crates, some in two versions, which novad's lock, its
-cargo-deny rules and its static build never see this way, and a change to
-the UI side leaves every daemon build as it was. A UI crate names its
-workspace in `[package]` (`workspace = "../../app-ui"`, one more `../` for
+hundreds of crates, some in two versions, which novad's lock and its
+cargo-deny rules never see this way, and a change to the UI side leaves
+every daemon build as it was. A UI crate names its workspace in `[package]` (`workspace = "../../app-ui"`, one more `../` for
 a feature's ui) and uses the daemon side's api and `-info` crates by path.
 The UI workspace's `[workspace.package]` and `[workspace.lints]` are copies
 of the root's; `clippy.toml` and `rustfmt.toml` at the root hold for both.
@@ -587,11 +585,9 @@ same lints and limits, so both repos read the same.
   enum Nova's wire format or config files use), and cap message sizes.
   Compositor IPC is the exception: ignore what's unknown there, so newer
   releases keep working.
-- Never build shell strings. Launch apps and run package managers with argv
+- Never build shell strings. Launch apps and run programs with argv
   lists (parse `.desktop` `Exec` keys properly); never `sh -c` with user,
   config or manifest data.
-- `nova setup` asks for root only for the package-manager call itself, and
-  shows the exact command first.
 - The clipboard can hold passwords: skip entries password managers mark as
   secret, cap history size, keep it in memory or a 0600 file, and make
   clearing easy.

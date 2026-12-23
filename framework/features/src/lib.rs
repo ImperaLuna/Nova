@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-pub const DISTROS: &[&str] = &["nix", "arch", "fedora", "debian"];
+pub const DISTROS: &[&str] = &["nix"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Host {
@@ -118,24 +118,6 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Manifest {
-    pub fn variant_for(&self, gpu: Option<Gpu>) -> Option<&Variant> {
-        self.variants
-            .iter()
-            .filter(|(name, _)| name.as_str() != "default")
-            .find(|(_, v)| v.when.as_ref().is_some_and(|w| w.gpu.is_some() && w.gpu == gpu))
-            .map(|(_, v)| v)
-            .or_else(|| self.variants.get("default"))
-    }
-
-    pub fn packages(&self, distro: &str, gpu: Option<Gpu>) -> &[String] {
-        [self.variant_for(gpu), self.variants.get("default")]
-            .into_iter()
-            .flatten()
-            .find_map(|variant| variant.packages.get(distro))
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-    }
-
     pub fn has_ui(&self) -> bool {
         self.slots.iter().any(|slot| host(&slot.host).is_none_or(|host| host.views == Views::Ui))
     }
@@ -295,9 +277,9 @@ mod tests {
         description = "Record the screen."
         [variants.nvidia]
         when = { gpu = "nvidia" }
-        arch = ["gpu-screen-recorder"]
+        nix = ["gpu-screen-recorder"]
         [variants.default]
-        arch = ["wf-recorder"]
+        nix = ["wf-recorder"]
         [check]
         binaries = ["gpu-screen-recorder|wf-recorder"]
     "#;
@@ -306,29 +288,6 @@ mod tests {
     fn every_manifest_in_the_repo_is_valid() {
         let all = load_all(&repo_features()).unwrap_or_else(|e| panic!("{e}"));
         assert!(all.iter().any(|m| m.id == "bar"));
-    }
-
-    #[test]
-    fn gpu_picks_the_matching_variant() {
-        let m = manifest(RECORDING);
-        assert_eq!(m.packages("arch", Some(Gpu::Nvidia)), ["gpu-screen-recorder"]);
-        assert_eq!(m.packages("arch", Some(Gpu::Amd)), ["wf-recorder"]);
-        let partial = manifest(
-            r#"
-            id = "recording"
-            name = "Screen recording"
-            description = "Record the screen."
-            [variants.nvidia]
-            when = { gpu = "nvidia" }
-            arch = ["gpu-screen-recorder"]
-            [variants.default]
-            fedora = ["wf-recorder"]
-        "#,
-        );
-        assert_eq!(partial.packages("fedora", Some(Gpu::Nvidia)), ["wf-recorder"]);
-        assert!(partial.packages("debian", Some(Gpu::Nvidia)).is_empty());
-        assert_eq!(m.packages("arch", None), ["wf-recorder"]);
-        assert!(m.packages("fedora", None).is_empty());
     }
 
     #[test]

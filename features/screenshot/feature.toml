@@ -9,9 +9,6 @@ daemon = "screenshot"
 # the screenshot card.
 [variants.default]
 nix = ["grim", "wl-clipboard", "xdg-utils"]
-arch = ["grim", "wl-clipboard", "xdg-utils"]
-fedora = ["grim", "wl-clipboard", "xdg-utils"]
-debian = ["grim", "wl-clipboard", "xdg-utils"]
 
 [check]
 binaries = ["grim", "wl-copy", "xdg-open"]
