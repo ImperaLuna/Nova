@@ -3,22 +3,6 @@
     "advisory-db": {
       "flake": false,
       "locked": {
-        "lastModified": 1797805362,
-        "narHash": "sha256-NBJzPV3HoEkv0tD3HgQ3+Y1iALv5GtAy8baLsbf4TZo=",
-        "owner": "rustsec",
-        "repo": "advisory-db",
-        "rev": "6fe4086e32f60eab01f048dee05c271c9b681994",
-        "type": "github"
-      },
-      "original": {
-        "owner": "rustsec",
-        "repo": "advisory-db",
-        "type": "github"
-      }
-    },
-    "advisory-db_2": {
-      "flake": false,
-      "locked": {
         "lastModified": 1793868649,
         "narHash": "sha256-XNUzGZxBTVaXylz6WaPGINg277fUsLaoHgJnE59v420=",
         "owner": "rustsec",
@@ -96,7 +80,7 @@
     },
     "nova-files": {
       "inputs": {
-        "advisory-db": "advisory-db_2",
+        "advisory-db": "advisory-db",
         "crane": "crane_2",
         "nixpkgs": "nixpkgs_2"
       },
@@ -116,7 +100,6 @@
     },
     "root": {
       "inputs": {
-        "advisory-db": "advisory-db",
         "crane": "crane",
         "nixpkgs": "nixpkgs",
         "nova-files": "nova-files"

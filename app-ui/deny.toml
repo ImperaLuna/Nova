@@ -4,8 +4,8 @@
 # hold here, where GPUI's tree decides. The lists follow Nova Files'
 # deny.toml.
 #
-# `nix flake check` runs it offline against the advisory database pinned in
-# flake.lock (check ui-cargo-deny); `just ui-deny` against the latest one.
+# CI runs the licenses, bans and sources (check ui-cargo-deny), and the
+# weekly Advisories workflow the advisories; `just ui-deny` runs them all.
 
 [graph]
 # Nova only runs on Linux, so Windows- and macOS-only crates don't count.

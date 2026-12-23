@@ -486,8 +486,8 @@ crates `nova-<id>-api` and `nova-<id>` (`_` for `-` in Rust paths).
      a strategy and round trip for the feature's commands.
    Done when `cargo test -p novad` passes (`each_topic_has_one_owner`, and
    the router panics at start on a command two routes take).
-5. **Check.** `just check` (layout, clippy, every test). The wire format
-   snapshot changes only by the feature's new lines. Test-only helpers that
+5. **Check.** `just layout`, and clippy and the tests of the crates you
+   touched. The wire format snapshot changes only by the feature's new lines. Test-only helpers that
    cross crates go behind a `test-support` cargo feature. Done when both
    hold.
 
@@ -637,21 +637,17 @@ that needs a bus starts its own (`session_bus::TestBus`).
 
 ## Commands
 
-Run `just` inside `nix develop` to list the recipes. CI runs the flake checks
-on every push: what `just check` runs, so locally `just check` covers it.
-Before opening a PR, also run
-`just test-sandbox`: it runs the Rust tests in CI's Nix sandbox, where a test
-that needs the network, setuid bits or a host tool fails although
-`cargo test` passes (cloud sessions can't fetch its GitHub inputs, so there CI
-is the first sandbox run). `just run` logs to `~/.local/state/nova-dev`.
+Run `just` inside `nix develop` to list the recipes. `just run` logs to
+`~/.local/state/nova-dev`. The Rust tests in CI run in the Nix sandbox, where
+one that needs the network, setuid bits or a host tool fails although
+`cargo test` passes; `just test-sandbox` runs them the same way.
 
 The UI side has its own shell and recipes, since GPUI needs libraries the
 default shell leaves out: `nix develop .#ui`, then `just ui-build`
 (`app-ui/target/debug/nova-ui`) and `just ui-check` (rustfmt, clippy, unit
-tests, cargo-deny), which a change to the UI side runs before its PR;
-`just check` covers the layout and file lengths of both sides. A cloud
-session can build it too: the first build takes about five minutes on four
-cores and a few GB of disk. Without a compositor `nova-ui` starts and prints
+tests, cargo-deny); `just check` covers the layout and file lengths of both
+sides. A cloud session can build it too: the first build takes about five
+minutes on four cores and a few GB of disk. Without a compositor `nova-ui` starts and prints
 its start line but opens no window; anything on screen is shown on the
 desktop, off the maintainer's screen like any other test run. To run it
 under a checkout's novad, pass `nova daemon --gpui-ui <path to nova-ui>`
@@ -665,21 +661,6 @@ what `nova ipc subscribe '{"topics": ["<topic>"]}'` printed on a real
 desktop, kept in the feature's `ui/recorded/`. CI builds and checks it
 in the flake checks named `ui-*`.
 
-Every change goes through a pull request; `main` is protected.
-
-A stack of PRs is one chain: the bottom PR targets main, each one above
-targets the branch below, and a branch merges only its own base.
-`scripts/stack.sh status|restack` checks the
-chain and merges each base upward, running `just check-branch` on every
-branch before pushing it (run it inside `nix develop`); its header says more.
-A PR whose base moved on without it gets a red `stack` status: restack it.
-
-A batch of PRs is ready for the maintainer only when `stack.sh status` is clean
-for every stack and each branch passed `just check-branch`. While a batch's
-merges land one by one, other threads' ready PRs get the `hold` label until
-the batch is in. Desktop test passes for a batch start once the CI runners
-`nova-1` and `nova-2` are idle.
-
 Everything a session makes for Nova on the desktop stays inside `~/Projects/Nova-Desktop/Nova`;
 never create a folder elsewhere in `~`, such as `~/Projects/nova-imp121`, even
 when a prompt names one. Scratch output (measurements, logs, screenshots,
@@ -687,8 +668,7 @@ scripts, audit data) goes in the git-ignored `~/Projects/Nova-Desktop/Nova/.scra
 (for example `.scratch/imp-121/`) or in a cloud session's scratchpad; never in
 the repo root. Anything the maintainer
 should keep goes in the PR or an artifact, and the session deletes its
-`.scratch/<ticket>/` when its work is done. Worktrees on the desktop go in
-`~/Projects/Nova-Desktop/Nova/.claude/worktrees/<branch>`. A daily timer removes worktrees whose
+`.scratch/<ticket>/` when its work is done. A daily timer removes worktrees whose
 PR is merged or closed, and scratch nobody touched for a week.
 
 On the desktop, use `scripts/desktop/` rather than doing these steps by hand
@@ -704,6 +684,30 @@ screenshots run headless (a sway with `WLR_BACKENDS=headless` and grim on
 its output); never open a nested compositor window, which lands on the maintainer's workspace (on
 Hyprland it takes the screen). `just run` swaps the real bar, so run it only
 when asked.
+
+## Pull requests
+
+Every change reaches `main` through its own pull request, on a branch off
+`origin/main` in its own worktree. A session that didn't start in one makes
+it: `git worktree add .claude/worktrees/<branch> -b <branch> origin/main`.
+Each pull request targets `main` and stands alone: work that needs another
+one's change goes into that pull request, or starts once it has merged.
+
+1. Test what you changed: `cargo test -p <crate>` and
+   `cargo clippy -p <crate> --all-targets`, and `just layout` when a
+   `Cargo.toml` changed. Leave the full `just check` to CI.
+2. Open the pull request and arm it: `gh pr merge <number> --squash --auto`.
+   GitHub merges it once `lint` and `test` pass. It doesn't have to be up
+   to date with `main`, so it never waits for another agent's.
+   A massive UI change (a view redone, things moved to new places) is the one
+   kind the maintainer verifies: leave it unarmed, and open its description
+   with what to verify and before and after screenshots. A new size, colour,
+   wording or a removed label is small: arm it.
+3. Stay with it until it has merged. When a check fails, fix it and push;
+   when it conflicts, merge `origin/main` into the branch and push.
+
+CI checks `main` again after every merge. While `main` is red, fixing it
+comes before other work, in a pull request of its own.
 
 ## Review guidelines
 

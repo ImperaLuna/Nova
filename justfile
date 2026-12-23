@@ -4,11 +4,7 @@ default:
     @just --list
 
 # Everything CI runs
-check: fmt-check layout test-layout lint lint-nix lint-traps file-length comments deny test test-stack
-
-# What scripts/stack.sh restack runs on each branch of a stack before pushing it:
-# `check` without the slow advisory fetch and the script tests
-check-branch: fmt-check layout lint lint-nix file-length comments test
+check: fmt-check layout test-layout lint lint-nix lint-traps file-length comments deny test
 
 # The UI side: nova-ui and the crates that use GPUI, in their own cargo
 # workspace (AGENTS.md, Layout). Its recipes run inside `nix develop .#ui`.
@@ -93,10 +89,6 @@ lint-nix:
 # Review changed insta snapshots (each crate's snapshots folders)
 snapshots:
     cargo insta review
-
-# scripts/stack.sh (the stack keeper's tool) on a throwaway stack
-test-stack:
-    scripts/test-stack.sh
 
 build:
     cargo build --workspace

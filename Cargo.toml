@@ -128,3 +128,10 @@ panic = "deny"
 todo = "deny"
 unimplemented = "deny"
 too_many_lines = "deny"
+
+# The checks build like dev but without debug info, which swells target/
+# and the link (the UI side's profile of the same name).
+[profile.ci]
+inherits = "dev"
+debug = false
+incremental = false
