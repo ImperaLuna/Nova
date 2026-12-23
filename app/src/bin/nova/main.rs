@@ -2,7 +2,6 @@ mod config;
 mod doctor;
 mod host;
 mod lifecycle;
-mod login_apps;
 mod statusline;
 mod systemd;
 

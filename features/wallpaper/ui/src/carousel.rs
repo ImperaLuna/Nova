@@ -7,7 +7,7 @@ use gpui::{
     AppContext, Context, DevicePixels, Entity, FocusHandle, KeyDownEvent, ScrollDelta, ScrollEvent, Size, Subscription,
     Task, Window,
 };
-use nova_desktop_info::{Desktop, Event as DesktopEvent};
+use nova_desktop_info::{Desktop, Event as DesktopEvent, WorkspaceId};
 use nova_look::Wheel;
 use nova_look::motion::Eased;
 use nova_look::tokens::{DURATION_FADE, DURATION_FAST, DURATION_PANEL};
@@ -39,7 +39,7 @@ pub struct Carousel {
     wheel: Wheel,
     was_open: bool,
     openings: u64,
-    focus_key: String,
+    focused_workspace: Option<WorkspaceId>,
     desktop: Entity<Live<Desktop>>,
     previewed: Entity<Previewed>,
     asking: Option<Task<()>>,
@@ -77,7 +77,7 @@ impl Carousel {
             wheel: Wheel::default(),
             was_open: false,
             openings: 0,
-            focus_key: String::new(),
+            focused_workspace: None,
             desktop,
             previewed,
             asking: None,
@@ -131,7 +131,7 @@ impl Carousel {
         self.loading = true;
         self.deck.set_screens(screen_order(cx));
         self.deck.clear();
-        self.focus_key = focus_key(self.desktop.read(cx).get());
+        self.focused_workspace = focused_workspace(self.desktop.read(cx).get());
         self.openings += 1;
         let opening = self.openings;
         let folder = Daemon::call::<WallpaperFolder>(Command::WallpaperFolder, cx);
@@ -274,12 +274,12 @@ impl Carousel {
     }
 
     fn desktop_changed(&mut self, cx: &mut Context<Self>) {
-        let key = focus_key(self.desktop.read(cx).get());
-        if key == self.focus_key {
+        let focused = focused_workspace(self.desktop.read(cx).get());
+        if focused == self.focused_workspace {
             return;
         }
-        self.focus_key = key;
-        if self.was_open && !self.focus_key.is_empty() {
+        self.focused_workspace = focused;
+        if self.was_open && self.focused_workspace.is_some() {
             self.close(cx);
         }
     }
@@ -316,13 +316,9 @@ fn said(refusal: Refusal) -> String {
     }
 }
 
-fn focus_key(desktop: Option<&Desktop>) -> String {
-    let focused = desktop.and_then(|desktop| {
-        desktop.outputs.iter().flat_map(|output| &output.workspaces).find(|workspace| workspace.focused)
-    });
-    focused.map_or_else(String::new, |workspace| {
-        format!("{}/{}", workspace.id, workspace.active_window.as_deref().unwrap_or_default())
-    })
+fn focused_workspace(desktop: Option<&Desktop>) -> Option<WorkspaceId> {
+    let mut workspaces = desktop?.outputs.iter().flat_map(|output| &output.workspaces);
+    workspaces.find(|workspace| workspace.focused).map(|workspace| workspace.id)
 }
 
 fn screen_order(cx: &gpui::App) -> Vec<String> {

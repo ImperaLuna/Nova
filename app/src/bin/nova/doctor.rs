@@ -1,10 +1,8 @@
 use crate::host::{Distro, Host};
-use crate::login_apps::{self, AUTOSTART_DIR, StartupCommand};
 use nova_cli::client::{Client, RESTART_COMMAND, Unreachable};
 use nova_daemon_info::{FeatureState, FeatureStatus, UiState, UiStatus};
 use nova_desktop_info::{HYPRLAND_LOCK_RESTORE, HYPRLAND_LOCK_RESTORE_LINE};
 use nova_features::Gpu;
-use nova_tray_api::TrayItem;
 use novad::checks;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -46,7 +44,7 @@ impl fmt::Display for Line {
 
 #[derive(Debug)]
 pub enum Daemon {
-    Running { version: String, tray: Vec<TrayItem>, ui: Option<UiStatus> },
+    Running { version: String, ui: Option<UiStatus> },
     NotRunning,
     NoAnswer(String),
 }
@@ -58,7 +56,6 @@ pub struct Facts {
     pub daemon: Daemon,
     pub config: Result<Vec<String>, String>,
     pub features: Result<Vec<FeatureState>, String>,
-    pub startup: Vec<StartupCommand>,
     pub lock_restore: Option<Result<bool, String>>,
     pub fonts: Result<Vec<(&'static str, String)>, String>,
 }
@@ -74,7 +71,6 @@ impl Facts {
             daemon: reach(socket),
             config: checks::read_config(&config_dir.join("config.toml"), &checks::default_themes_dir()),
             features: features(&nova_features::default_dir(), &nova_paths::config_files("features.toml"), &path_var),
-            startup: config_dir.parent().map(login_apps::read).unwrap_or_default(),
             lock_restore: checks::restores_session_lock(|name| std::env::var_os(name)),
             fonts: match_fonts(&path_var),
         }
@@ -100,15 +96,7 @@ fn reach(socket: &Path) -> Daemon {
         Err(Unreachable::NoAnswer(problem)) => Daemon::NoAnswer(problem),
         Ok(mut client) => {
             let ui = client.status().ok().map(|status| status.ui);
-            let events = client.current(vec![nova_tray_api::TOPIC]).unwrap_or_default();
-            let tray = events
-                .into_iter()
-                .find_map(|event| match event {
-                    nova_cli::client::Sent::Tray(nova_tray_api::Event::Tray(tray)) => Some(tray.items),
-                    _ => None,
-                })
-                .unwrap_or_default();
-            Daemon::Running { version: client.daemon_version, tray, ui }
+            Daemon::Running { version: client.daemon_version, ui }
         }
     }
 }
@@ -129,7 +117,6 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
         fonts(&facts.fonts, &facts.host.distro),
     ];
     lines.extend(features_lines(&facts.features, &facts.host.distro));
-    lines.extend(login_apps_line(&facts.daemon, &facts.startup));
     lines.extend(lock_restore_line(facts));
     lines
 }
@@ -177,7 +164,7 @@ fn compositor(name: Option<&str>) -> Line {
         None => Line::new(
             Level::Warn,
             "compositor",
-            "neither niri nor Hyprland found (NIRI_SOCKET, HYPRLAND_INSTANCE_SIGNATURE), so no workspaces will show",
+            "Hyprland not found (HYPRLAND_INSTANCE_SIGNATURE isn't set), so no workspaces will show",
         ),
     }
 }
@@ -347,24 +334,6 @@ fn lock_restore_line(facts: &Facts) -> Option<Line> {
     }
 }
 
-fn login_apps_line(daemon: &Daemon, startup: &[StartupCommand]) -> Option<Line> {
-    let Daemon::Running { tray, .. } = daemon else { return None };
-    let found = login_apps::tray_apps(startup, tray);
-    if found.is_empty() {
-        return None;
-    }
-    let apps: Vec<String> = found.iter().map(|(name, source)| format!("{name} ({source})")).collect();
-    Some(Line::new(
-        Level::Warn,
-        "login apps",
-        format!(
-            "{} may start before Nova's tray and miss it; start them from {AUTOSTART_DIR} instead (the app's own \
-             \"open at login\" setting writes there)",
-            apps.join(", ")
-        ),
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,50 +356,18 @@ mod tests {
     fn healthy() -> Facts {
         Facts {
             host: host(Distro::NixOs, vec![Gpu::Amd], false),
-            compositor: Some("niri"),
+            compositor: Some("Hyprland"),
             ui: Some(PathBuf::from("/usr/bin/nova-ui")),
-            daemon: Daemon::Running { version: env!("CARGO_PKG_VERSION").into(), tray: vec![], ui: None },
+            daemon: Daemon::Running { version: env!("CARGO_PKG_VERSION").into(), ui: None },
             config: Ok(vec![]),
             features: Ok(vec![
                 feature("ai-usage", FeatureStatus::Ready, &[]),
                 feature("bar", FeatureStatus::Ready, &[]),
                 feature("recording", FeatureStatus::Off, &[]),
             ]),
-            startup: vec![],
             lock_restore: Some(Ok(true)),
             fonts: Ok(nova_theme_info::FONTS.into_iter().map(|family| (family, family.to_owned())).collect()),
         }
-    }
-
-    #[test]
-    fn tray_apps_the_compositor_starts_warn() {
-        let mut facts = healthy();
-        facts.startup = ["Discord", "nova"]
-            .map(|program| StartupCommand { source: "niri's spawn-at-startup", program: program.into() })
-            .into();
-        assert!(!rendered(&facts).contains("login apps"), "no tray: no warning");
-        facts.daemon = Daemon::Running {
-            version: env!("CARGO_PKG_VERSION").into(),
-            tray: vec![TrayItem {
-                address: ":1.5/StatusNotifierItem".into(),
-                id: "discord_status_icon_1".into(),
-                title: String::new(),
-                app: None,
-                menu_only: false,
-                icon: None,
-                attention: false,
-                has_menu: false,
-                is_menu: false,
-            }],
-            ui: None,
-        };
-        let text = rendered(&facts);
-        assert!(
-            text.contains(
-                "warn  login apps  discord_status_icon_1 (niri's spawn-at-startup) may start before Nova's tray"
-            ),
-            "{text}"
-        );
     }
 
     fn rendered(facts: &Facts) -> String {
@@ -440,7 +377,7 @@ mod tests {
     #[test]
     fn hyprland_that_wont_let_the_lock_screen_back_fails_while_the_lock_is_on() {
         let mut facts = healthy();
-        (facts.compositor, facts.lock_restore) = (Some("Hyprland"), Some(Ok(false)));
+        facts.lock_restore = Some(Ok(false));
         assert!(!rendered(&facts).contains("lock        "), "the lock is off: no line");
         facts.features = Ok(vec![feature("lock", FeatureStatus::Ready, &[])]);
         let text = rendered(&facts);
@@ -470,7 +407,7 @@ mod tests {
             rendered(&healthy()),
             format!(
                 "ok    system      NixOS, AMD\n\
-                 ok    compositor  niri\n\
+                 ok    compositor  Hyprland\n\
                  ok    ui          /usr/bin/nova-ui\n\
                  ok    novad       running {version}\n\
                  ok    config      config.toml reads fine\n\
@@ -523,7 +460,7 @@ mod tests {
                 since: Some("2026-11-23T21:00:00.000Z".into()),
                 problem: problem.map(str::to_owned),
             };
-            let daemon = Daemon::Running { version: env!("CARGO_PKG_VERSION").into(), tray: vec![], ui: Some(ui) };
+            let daemon = Daemon::Running { version: env!("CARGO_PKG_VERSION").into(), ui: Some(ui) };
             rendered(&Facts { daemon, ..healthy() })
         };
         let running = with_ui(UiState::Running, None);
@@ -543,7 +480,7 @@ mod tests {
     fn novad_down_warns_and_stuck_fails() {
         assert_eq!(daemon(&Daemon::NotRunning).level, Level::Warn);
         assert_eq!(daemon(&Daemon::NoAnswer("novad didn't say hello".into())).level, Level::Fail);
-        let old = daemon(&Daemon::Running { version: "0.0.1".into(), tray: vec![], ui: None });
+        let old = daemon(&Daemon::Running { version: "0.0.1".into(), ui: None });
         assert_eq!(old.level, Level::Warn);
         assert!(old.detail.contains("nova restart"), "{old}");
     }
@@ -638,7 +575,7 @@ mod tests {
         let facts = Facts { compositor: None, host: host(Distro::Other("gentoo".into()), vec![], false), ..healthy() };
         let text = rendered(&facts);
         assert!(text.contains("ok    system      gentoo, no GPU found\n"), "{text}");
-        assert!(text.contains("warn  compositor  neither niri nor Hyprland found"), "{text}");
+        assert!(text.contains("warn  compositor  Hyprland not found"), "{text}");
     }
 
     fn config_line(path: &Path, themes: &Path) -> Line {

@@ -308,8 +308,8 @@ pub struct AppWindows<'a> {
     pub ids: &'a [String],
 }
 
-// niri focuses a window only with an activation token, which a tray icon, a menu or a notification never hands over:
-// https://wayland.app/protocols/xdg-activation-v1
+// Hyprland focuses a window only for a token with the serial of input to its app, which a click in Nova isn't:
+// https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/XDGActivation.cpp#L59
 pub fn focus_shown(
     app: AppWindows,
     compositor: &Compositor,

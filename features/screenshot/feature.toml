@@ -4,7 +4,7 @@ description = "Super+Shift+S picks a region, Print takes the whole screen; each 
 default = true
 daemon = "screenshot"
 
-# grim captures the screens (wlr-screencopy, on niri and Hyprland), wl-copy
+# grim captures the screens (wlr-screencopy), wl-copy
 # puts the shot on the clipboard, and xdg-open opens it or its folder from
 # the screenshot card.
 [variants.default]

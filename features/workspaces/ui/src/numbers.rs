@@ -236,7 +236,6 @@ mod tests {
             fullscreen: false,
             special: false,
             shown_elsewhere: false,
-            active_window: None,
         }
     }
 
@@ -250,7 +249,7 @@ mod tests {
 
     fn desktop(workspaces: Vec<Workspace>) -> Desktop {
         Desktop {
-            compositor: "niri".into(),
+            compositor: "Hyprland".into(),
             capabilities: vec![Capability::Workspaces, Capability::FocusWorkspace],
             outputs: vec![Output { name: "DP-1".into(), focused: true, workspaces, layout: 0 }],
             focused_window: None,

@@ -1,5 +1,8 @@
 use super::*;
 
+pub(super) const SECOND_WINDOW: &str = "0x56ba8fd9b880";
+pub(super) const OPENED_WINDOW: &str = "0x56ba8fd9c990";
+
 pub(super) struct FakeCompositor {
     requests: Arc<Mutex<Vec<String>>>,
     windows: Arc<Mutex<Vec<Value>>>,
@@ -42,37 +45,22 @@ impl FakeCompositor {
         });
     }
 
-    pub(super) fn niri(dir: &Path) -> (Self, Box<dyn nova_compositor::Backend>) {
-        let steps: Vec<Value> = serde_json::from_str(&Self::recorded("niri", "steps.json")).unwrap();
-        let windows = Self::recorded("niri", &format!("{:02}/windows.json", steps.len() - 1));
-        let fake =
-            Self { requests: Arc::default(), windows: Arc::new(Mutex::new(serde_json::from_str(&windows).unwrap())) };
-        let events = Self::recorded("niri", "events.txt");
-        let windows = Arc::clone(&fake.windows);
-        let outputs = Self::recorded("niri", &format!("{:02}/outputs.json", steps.len() - 1));
-        let outputs = format!("{}\n", json!({"Ok": {"Outputs": serde_json::from_str::<Value>(&outputs).unwrap()}}));
-        let socket = dir.join("niri.sock");
-        fake.answer(&socket, move |request| match request {
-            r#""EventStream""# => events.clone(),
-            r#""Windows""# => format!("{}\n", json!({"Ok": {"Windows": *lock(&windows)}})),
-            r#""Outputs""# => outputs.clone(),
-            _ => "{\"Ok\":\"Handled\"}\n".into(),
-        });
-        let backend = nova_compositor::detect(|name| (name == "NIRI_SOCKET").then(|| socket.clone().into())).unwrap();
-        (fake, backend)
-    }
-
     pub(super) fn hyprland(dir: &Path) -> (Self, Box<dyn nova_compositor::Backend>) {
         const INSTANCE: &str = "recorded";
-        let fake = Self { requests: Arc::default(), windows: Arc::default() };
         let instance = dir.join("hypr").join(INSTANCE);
         std::fs::create_dir_all(&instance).unwrap();
         let steps: Vec<Value> = serde_json::from_str(&Self::recorded("hyprland", "steps.json")).unwrap();
         let last = format!("{:02}", steps.len() - 1);
+        let windows = serde_json::from_str(&Self::recorded("hyprland", &format!("{last}/clients.json"))).unwrap();
+        let fake = Self { requests: Arc::default(), windows: Arc::new(Mutex::new(windows)) };
+        let windows = Arc::clone(&fake.windows);
         let events = Self::recorded("hyprland", "events.txt");
         Self::stream(&instance.join(".socket2.sock"), events);
         let dispatchers: Value = serde_json::from_str(&Self::recorded("hyprland-0.57", "dispatch.json")).unwrap();
         fake.answer(&instance.join(".socket.sock"), move |request| {
+            if request == "j/clients" {
+                return json!(*lock(&windows)).to_string();
+            }
             if let Some(query) = request.strip_prefix("j/") {
                 return Self::recorded("hyprland", &format!("{last}/{query}.json"));
             }
@@ -98,19 +86,23 @@ impl FakeCompositor {
         }
     }
 
-    pub(super) fn open_window(&self, id: u64, app_id: &str) {
-        let window = json!({"id": id, "title": app_id, "app_id": app_id, "pid": 2000, "workspace_id": 2,
-            "is_focused": false, "is_floating": false, "is_urgent": false});
-        lock(&self.windows).push(window);
+    pub(super) fn open_window(&self, class: &str) {
+        let mut windows = lock(&self.windows);
+        let mut window = windows[0].clone();
+        window["address"] = OPENED_WINDOW.into();
+        window["workspace"] = json!({"id": 1, "name": "1"});
+        for field in ["class", "initialClass", "title", "initialTitle"] {
+            window[field] = class.into();
+        }
+        windows.push(window);
+    }
+
+    pub(super) fn focusing(address: &str) -> String {
+        format!(r#"dispatch hl.dsp.focus({{ window = "address:{address}" }})"#)
     }
 
     pub(super) fn actions(&self) -> Vec<String> {
-        let queries = [r#""EventStream""#, r#""Windows""#, r#""Outputs""#];
-        lock(&self.requests)
-            .iter()
-            .filter(|r| !r.starts_with("j/") && !queries.contains(&r.as_str()))
-            .cloned()
-            .collect()
+        lock(&self.requests).iter().filter(|request| !request.starts_with("j/")).cloned().collect()
     }
 }
 

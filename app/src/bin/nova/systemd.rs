@@ -7,14 +7,8 @@ pub const UNIT: &str = "nova.service";
 const JOB_TIMEOUT: Duration = Duration::from_secs(100);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 
-const SESSION_VARS: &[&str] = &[
-    "WAYLAND_DISPLAY",
-    "DISPLAY",
-    "XDG_CURRENT_DESKTOP",
-    "XDG_SESSION_TYPE",
-    "NIRI_SOCKET",
-    "HYPRLAND_INSTANCE_SIGNATURE",
-];
+const SESSION_VARS: &[&str] =
+    &["WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "HYPRLAND_INSTANCE_SIGNATURE"];
 
 pub fn unit_installed() -> bool {
     systemctl(&["show", "--property=LoadState", "--value", UNIT], QUERY_TIMEOUT)

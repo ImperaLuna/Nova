@@ -13,9 +13,9 @@
 #
 #   programs.nova.features.nova-files = { enable = true; mode = "full"; };
 #
-# So don't import Nova Files' module again. Its file picker goes in niri's
-# and Hyprland's portals.conf, which replace the ones they ship, so their
-# other lines are set here too.
+# So don't import Nova Files' module again. Its file picker goes in
+# Hyprland's portals.conf, which replaces the one it ships, so its other
+# lines are set here too.
 #
 # `packages`: the flake's packages, by system. `novaFilesModule`: Nova
 # Files' NixOS module.
@@ -36,15 +36,6 @@ let
   # case, and the lines of the portals.conf each ships, which a picker
   # set there replaces.
   desktopPortals = {
-    niri = {
-      default = [
-        "gnome"
-        "gtk"
-      ];
-      "org.freedesktop.impl.portal.Access" = [ "gtk" ];
-      "org.freedesktop.impl.portal.Notification" = [ "gtk" ];
-      "org.freedesktop.impl.portal.Secret" = [ "gnome-keyring" ];
-    };
     hyprland.default = [
       "hyprland"
       "gtk"

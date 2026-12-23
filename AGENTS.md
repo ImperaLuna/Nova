@@ -1,8 +1,8 @@
 # Nova
 
-A desktop shell (bar, launcher, notifications, panels) for Wayland. Niri on
-NixOS first, Hyprland after. Priorities, in order: looks and feature
-completeness, then modularity and portability, then performance.
+A desktop shell (bar, launcher, notifications, panels) for Hyprland on
+NixOS. Priorities, in order: looks and feature completeness, then modularity
+and portability, then performance.
 
 `README.md` is written by hand by the maintainer. Don't edit it.
 
@@ -20,7 +20,7 @@ This file is the only agent instruction file. Don't add a `CLAUDE.md` or
   (`features/sound/core`) follows PipeWire through its PulseAudio socket
   with a pure Rust client, never a library that links PipeWire.
 - The UI checks capabilities that novad reports, never which compositor is
-  running (no `isNiri`).
+  running (no `isHyprland`).
 - A feature is `features/<id>/feature.toml`, the single source of truth for
   its packages. Its daemon side is a novad module: an `impl Module` in its
   own folder plus one line in the `modules!` registry
@@ -33,8 +33,8 @@ This file is the only agent instruction file. Don't add a `CLAUDE.md` or
   `features.toml`'s `[modes]` or the Nix `mode` option, carried on its
   `FeatureState`; one feature never grows a second switch for the same choice.
 - Window model is "stage": one masked layer surface per monitor, across the
-  top and only as tall as the tallest panel open (niri blurs the whole
-  surface behind glass each frame, so its size is the blur cost). The bar,
+  top and only as tall as the tallest panel open (each of its buffers is as big
+  as the surface, so its size costs memory). The bar,
   panels and popups are items on it so they can morph into each other. Clicks pass through everywhere outside the mask, so keep the mask
   exactly the size and shape of what's visible (rounded corners too, from the
   same radius property the drawing uses). Don't add separate layer windows
@@ -429,8 +429,7 @@ the pure module, and the rest is seen.
   `wf-recorder` for the recording. Three things there are the tools, not
   Nova: `swaymsg` needs `SWAYSOCK`; the first key of each `wtype`
   call is lost (lead with `-k Shift_L`); clicks and the wheel from
-  `wlrctl` reach nova-ui only through a niri nested in that sway (run
-  nova-ui on niri's display), never on sway itself.
+  `wlrctl` never reach nova-ui on sway, so those are tested on RyzenShine.
 - The PR carries a shot in each state the change touches and a recording
   of it in use.
 

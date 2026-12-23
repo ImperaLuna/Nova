@@ -478,7 +478,6 @@ fn no_wallpaper_engine_outlives_novad() {
     let mut daemon = DaemonProcess::start_in(dir, &config, |command| {
         command
             .env("PATH", nova_test_support::fake_path(&bin, &["sleep"]))
-            .env_remove("NIRI_SOCKET")
             .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
             .env_remove("WAYLAND_DISPLAY")
     });

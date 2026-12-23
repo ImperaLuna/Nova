@@ -104,7 +104,7 @@ pub struct Workspace {
     /// No windows on it.
     pub empty: bool,
     /// A window on it fills the whole output, over the bar's space: one in
-    /// fullscreen (or niri's maximize to edges).
+    /// fullscreen.
     pub fullscreen: bool,
     /// A special workspace (Hyprland's scratchpad): one that shows over an
     /// output's workspace and hides again. Every output lists them, first;
@@ -115,11 +115,6 @@ pub struct Workspace {
     /// A special workspace showing on another output.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shown_elsewhere: bool,
-    /// The window focus goes to on it (`FocusedWindow::id`), known even
-    /// while a Nova panel holds the keyboard and no window is focused. Only
-    /// niri sends it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active_window: Option<String>,
 }
 
 /// The compositor's own workspace id. Hyprland's named workspaces have

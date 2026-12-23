@@ -11,10 +11,9 @@ pub(super) fn desktop() -> Desktop {
         fullscreen: false,
         special: false,
         shown_elsewhere: false,
-        active_window: None,
     };
     Desktop {
-        compositor: "niri".into(),
+        compositor: "Hyprland".into(),
         capabilities: vec![Capability::Workspaces, Capability::FocusedWindow, Capability::Fullscreen],
         outputs: vec![
             Output {
@@ -22,7 +21,7 @@ pub(super) fn desktop() -> Desktop {
                 focused: true,
                 workspaces: vec![
                     Workspace { empty: true, ..workspace(1, "1", false, false) },
-                    Workspace { active_window: Some("7".into()), ..workspace(2, "web", true, true) },
+                    workspace(2, "web", true, true),
                 ],
                 layout: 3,
             },

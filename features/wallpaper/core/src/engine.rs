@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const PROGRAM: &str = "linux-wallpaperengine";
-// On niri the default bottom layer is cloned onto every workspace in the overview, and pausing under any
-// output-sized window freezes every screen: https://linear.app/imperaluna/issue/IMP-168
+// By default an output-sized window on one screen pauses every screen: https://linear.app/imperaluna/issue/IMP-168
 const FLAGS: &[&str] = &[
     "--silent",
     "--layer",
