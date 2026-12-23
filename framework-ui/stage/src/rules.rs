@@ -89,6 +89,14 @@ impl OpenPanels {
         self.open.iter().any(|(on, _)| *on == screen)
     }
 
+    pub fn covers(&self, screen: DisplayId) -> bool {
+        self.any_open(screen) || self.covers_all_screens()
+    }
+
+    pub fn covers_all_screens(&self) -> bool {
+        self.open.iter().any(|(_, panel)| panel.placement == Placement::WholeScreen)
+    }
+
     pub fn catches_clicks(&self) -> bool {
         self.open.iter().any(|(_, panel)| panel.closes_on_click_outside)
     }
@@ -127,6 +135,15 @@ mod tests {
         assert!(open.open(panel("power"), right()));
         assert!(!open.is_open("launcher", left()));
         assert!(open.is_open("power", right()));
+    }
+
+    #[test]
+    fn a_panel_covers_its_own_screen_and_a_whole_screen_one_every_screen() {
+        let mut open = OpenPanels::default();
+        open.open(panel("launcher"), left());
+        assert!(open.covers(left()) && !open.covers(right()));
+        open.open(PanelRules { placement: Placement::WholeScreen, ..panel("wallpaper") }, left());
+        assert!(open.covers(left()) && open.covers(right()));
     }
 
     #[test]

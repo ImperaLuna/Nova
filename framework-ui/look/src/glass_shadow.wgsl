@@ -1,7 +1,8 @@
 // The soft shadow under a piece of glass, cut out where the glass is: the
 // glass is see-through, and a shadow under it would only darken it.
 // `glass.rs` paints it over the glass's bounds grown by the shadow's room
-// on every side, so the glass sits in the middle of this rectangle.
+// on every side, so the glass sits in the middle of this rectangle, and
+// appends `shade`: the shadow alone, or with the glass (glass_tint.wgsl).
 //
 // quad.params, all in device pixels:
 //   [0] the glass: half its width, half its height, its corner radius
@@ -44,19 +45,20 @@ fn rounded_distance(p: vec2<f32>, half: vec2<f32>, corner: f32) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - corner;
 }
 
-fn shade(p: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+// 0 on the glass, 1 off it, over one pixel at its edge.
+fn off_glass(p: vec2<f32>, size: vec2<f32>) -> f32 {
+    return saturate(rounded_distance(p - size * 0.5, quad.params[0].xy, quad.params[0].z) + 0.5);
+}
+
+fn shadow(p: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let half = quad.params[0].xy;
     let corner = quad.params[0].z;
     let fall = quad.params[1].x;
     let sigma = quad.params[1].y;
     let color = quad.params[2];
 
-    let from_glass = p - size * 0.5;
-    // 0 on the glass, 1 off it, over one pixel at its edge.
-    let off_glass = saturate(rounded_distance(from_glass, half, corner) + 0.5);
-
     // The shadow is the glass's shape, moved down and blurred.
-    let at = from_glass - vec2<f32>(0.0, fall);
+    let at = p - size * 0.5 - vec2<f32>(0.0, fall);
     let low = at.y - half.y;
     let high = at.y + half.y;
     let start = clamp(-REACH * sigma, low, high);
@@ -69,6 +71,6 @@ fn shade(p: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         y += step;
     }
 
-    let alpha = color.a * cover * off_glass;
+    let alpha = color.a * cover * off_glass(p, size);
     return vec4<f32>(color.rgb * alpha, alpha);
 }

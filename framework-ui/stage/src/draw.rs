@@ -15,7 +15,7 @@ use gpui::{
 use nova_look::tokens::{
     BAR_GAP, BAR_HEIGHT, BAR_MARGIN, EDGE_TAB_FILLET, EDGE_TAB_NUB, GAP, REVEAL_STRIP, SHADOW_ROOM,
 };
-use nova_look::{Fillet, FilletSide, Glass, LookStyled, Shape, region, set_blur_region};
+use nova_look::{Backdrop, Fillet, FilletSide, Glass, LookStyled, Shape, region, set_blur_region};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -177,13 +177,21 @@ fn record(shapes: &Shapes, radius: Pixels, counts: bool, keep: Option<(PillBox, 
     .inset_0()
 }
 
-pub(crate) fn panel(
-    panel: &PanelItem,
-    frame: &PanelFrame,
-    origin: Point<Pixels>,
-    shapes: &Shapes,
-    cx: &App,
-) -> AnyElement {
+#[derive(Clone, Copy)]
+pub(crate) struct On<'window> {
+    pub origin: Point<Pixels>,
+    pub shapes: &'window Shapes,
+    pub behind: Option<&'window Backdrop>,
+}
+
+impl On<'_> {
+    fn backdrop(&self) -> Option<Backdrop> {
+        self.behind.cloned().map(|behind| behind.seen_from(self.origin))
+    }
+}
+
+pub(crate) fn panel(panel: &PanelItem, frame: &PanelFrame, on: On<'_>, cx: &App) -> AnyElement {
+    let On { origin, shapes, .. } = on;
     let open_box = || {
         div()
             .absolute()
@@ -196,7 +204,7 @@ pub(crate) fn panel(
     let steady = panel.spec.steady.clone().map(|view| open_box().child(view));
     let rim_cut =
         if frame.fillet > px(0.0) { frame.glass.right() - frame.open.right() + frame.fillet } else { px(0.0) };
-    let glass = Glass::new(frame.radius).shadow(frame.opacity).rim_cut(rim_cut);
+    let glass = Glass::new(frame.radius).shadow(frame.opacity).rim_cut(rim_cut).over(on.backdrop(), frame.opacity);
     let back = if frame.glassy { glass.build(cx) } else { div() };
     back.absolute()
         .left(frame.glass.left() - origin.x)
@@ -208,7 +216,7 @@ pub(crate) fn panel(
         // https://linear.app/imperaluna/issue/IMP-57
         .child(record(shapes, frame.radius, !fades_out(panel, frame), None))
         .child(div().absolute().inset_0().overflow_hidden().child(content).children(steady))
-        .children(fillets(frame, origin, shapes))
+        .children(fillets(frame, on))
         .into_any_element()
 }
 
@@ -216,7 +224,8 @@ fn fades_out(panel: &PanelItem, frame: &PanelFrame) -> bool {
     frame.opacity < 1.0 && panel.morph.target() == 0.0
 }
 
-fn fillets(frame: &PanelFrame, origin: Point<Pixels>, shapes: &Shapes) -> Vec<AnyElement> {
+fn fillets(frame: &PanelFrame, on: On<'_>) -> Vec<AnyElement> {
+    let On { origin, shapes, .. } = on;
     let fillet = frame.fillet;
     if fillet <= px(0.0) {
         return Vec::new();
@@ -232,7 +241,7 @@ fn fillets(frame: &PanelFrame, origin: Point<Pixels>, shapes: &Shapes) -> Vec<An
                 .left(left - frame.glass.left())
                 .top(top - frame.glass.top())
                 .size(fillet)
-                .child(Fillet::new(side))
+                .child(Fillet::new(side).over(on.backdrop()))
                 .into_any_element()
         })
         .collect()
@@ -244,14 +253,16 @@ impl StageView {
         pill.shown.value(now) * (1.0 - grown / PILL_FADE_OUT).clamp(0.0, 1.0)
     }
 
-    fn pill(&self, pill: &PillItem, now: Instant, cx: &mut Context<Self>) -> AnyElement {
+    fn pill(&self, pill: &PillItem, behind: Option<&Backdrop>, now: Instant, cx: &mut Context<Self>) -> AnyElement {
         let grown = self.grown_out_of(pill, now);
         let panel_drawn = self.panel_items().any(|panel| !panel.closed(now));
         let replaced = grown > 0.0;
         let opacity = self.pill_opacity(pill, now);
         let shown = opacity > 0.0;
         let radius = BAR_HEIGHT / 2.0;
-        let slot = if replaced { div() } else { Glass::new(radius).shadow(opacity).build(cx) };
+        let there = opacity * (1.0 - self.aside.slid(now));
+        let glass = Glass::new(radius).shadow(opacity).over(behind.cloned(), there);
+        let slot = if replaced { div() } else { glass.build(cx) };
         let content = div().h_full().flex().items_center().child(pill.content.clone());
         let slot = slot
             .h(BAR_HEIGHT)
@@ -272,7 +283,7 @@ impl StageView {
         .into_any_element()
     }
 
-    fn rows(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
+    fn rows(&self, behind: Option<&Backdrop>, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         if self.aside.gone(now) {
             return None;
         }
@@ -288,7 +299,7 @@ impl StageView {
                     }
                     present
                 })
-                .map(|pill| self.pill(pill, now, cx))
+                .map(|pill| self.pill(pill, behind, now, cx))
                 .collect();
             let row = div().flex().items_center().gap(GAP).children(pills);
             match (align, middle_from_right) {
@@ -427,7 +438,8 @@ impl Render for StageView {
         self.give_way(now);
         self.rest_once_closed(window, cx, now);
         self.ask_layer_once_on_screen(window, cx);
-        let moving = self.moving(now);
+        let behind = self.behind.darkness.borrow_mut().behind(self.screen.size, now, window, cx);
+        let moving = self.moving(now) || self.behind.darkness.borrow().turning(now);
         if moving {
             window.request_animation_frame();
         }
@@ -440,8 +452,8 @@ impl Render for StageView {
 
         let origin = point(px(0.0), px(0.0));
         let on_strip = self.panel_items().filter(|panel| panel.on_strip() && !panel.closed(now));
-        let panels: Vec<AnyElement> =
-            on_strip.map(|each| panel(each, &self.panel_frame(each, now), origin, &self.shapes, cx)).collect();
+        let on = On { origin, shapes: &self.shapes, behind: behind.as_ref() };
+        let panels: Vec<AnyElement> = on_strip.map(|each| panel(each, &self.panel_frame(each, now), on, cx)).collect();
         div()
             .id("stage")
             .size_full()
@@ -455,7 +467,7 @@ impl Render for StageView {
                 }
             }))
             .children(panels)
-            .children(self.rows(now, cx))
+            .children(self.rows(behind.as_ref(), now, cx))
             .child(self.regions(now))
     }
 }

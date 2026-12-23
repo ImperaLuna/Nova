@@ -1,6 +1,7 @@
 use crate::kept::Kept;
 use crate::registry;
 use crate::rules::{OpenPanels, PanelRules};
+use crate::scenes::Scenes;
 use crate::screens::Screens;
 use crate::slots::{HOST_SHELL_OVERLAYS, Slots};
 use crate::view::{self, Shared, StageView};
@@ -8,6 +9,8 @@ use gpui::{
     App, AppContext, Context, DisplayId, Entity, Global, Pixels, SharedString, Size, Subscription, WindowHandle,
 };
 use nova_daemon_info::Slot;
+use nova_desktop_info::Desktop;
+use nova_screen_copy::{Copier, Problem, SmallCopy};
 use std::any::Any;
 use std::collections::HashMap;
 
@@ -86,6 +89,8 @@ struct StageState {
     panels: Entity<Panels>,
     slots: Entity<Slots>,
     screens: Entity<Screens>,
+    scenes: Entity<Scenes>,
+    copier: Option<Copier>,
     log_frames: bool,
     windows: Vec<(DisplayId, WindowHandle<StageView>)>,
     overlays: Kept<Box<dyn Any>>,
@@ -101,12 +106,16 @@ impl Stage {
         let screens = Screens::follow(cx);
         let slots = Slots::follow(options.extra_slots, cx);
         let panels = cx.new(|_| Panels::default());
+        let scenes = cx.new(|_| Scenes::default());
+        let copier = Copier::start().inspect_err(|error| eprintln!("ERROR nova-ui: can't copy screens: {error}")).ok();
         let observers =
             vec![cx.observe(&screens, |_, cx| sync_windows(cx)), cx.observe(&slots, |_, cx| sync_overlays(cx))];
         cx.set_global(StageState {
             panels,
             slots,
             screens,
+            scenes,
+            copier,
             log_frames: options.log_frames,
             windows: Vec::new(),
             overlays: Kept::default(),
@@ -214,6 +223,24 @@ impl Stage {
         });
     }
 
+    pub fn follow_desktop(desktop: &Desktop, cx: &mut App) {
+        let Some(scenes) = cx.try_global::<StageState>().map(|state| state.scenes.clone()) else {
+            return;
+        };
+        scenes.update(cx, |scenes, cx| {
+            if scenes.follow(desktop) {
+                cx.notify();
+            }
+        });
+    }
+
+    pub fn look_behind(cx: &mut App) {
+        let windows = cx.try_global::<StageState>().map(|state| state.windows.clone()).unwrap_or_default();
+        for (_, window) in windows {
+            let _ = window.update(cx, StageView::look_behind);
+        }
+    }
+
     pub fn keep_awake(awake: bool, cx: &mut App) {
         change(cx, |panels| {
             let changed = panels.awake != awake;
@@ -244,6 +271,10 @@ impl Stage {
     }
 }
 
+pub(crate) fn copy_screen(output: &str, cx: &App) -> Option<impl Future<Output = Result<SmallCopy, Problem>> + use<>> {
+    cx.try_global::<StageState>()?.copier.as_ref().map(|copier| copier.copy(output))
+}
+
 fn change(cx: &mut App, change: impl FnOnce(&mut Panels) -> bool) {
     let Some(panels) = cx.try_global::<StageState>().map(|state| state.panels.clone()) else {
         eprintln!("WARN nova-ui: the stage was asked for a panel before it started");
@@ -264,6 +295,7 @@ fn sync_windows(cx: &mut App) {
         panels: state.panels.clone(),
         slots: state.slots.clone(),
         screens: state.screens.clone(),
+        scenes: state.scenes.clone(),
         log_frames: state.log_frames,
     };
     let screens = shared.screens.clone();

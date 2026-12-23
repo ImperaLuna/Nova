@@ -6,7 +6,7 @@ use gpui_platform::application;
 use nova_look::motion::Eased;
 use nova_look::tokens::{
     BAR_GAP, BAR_HEIGHT, CHIP_HEIGHT, CHIP_PAD, DIVIDER_HEIGHT, DIVIDER_WIDTH, DURATION_FILL, FONT_MONO,
-    FONT_SIZE_HEADING, FONT_SIZE_HERO, FONT_SIZE_SMALL, FONT_SIZE_TITLE, GAP, ICON_GAP, ICON_SIZE_SMALL,
+    FONT_SIZE_HEADING, FONT_SIZE_HERO, FONT_SIZE_SMALL, FONT_SIZE_TITLE, GAP, GLASS_OPACITY, ICON_GAP, ICON_SIZE_SMALL,
     LINE_HEIGHT_HERO, METER_HEIGHT, PAD, PANEL_PAD, PANEL_WIDTH, PILL_BUTTON_INSET, PILL_BUTTON_SIZE, RADIUS_PANEL,
     RADIUS_ROW, ROW_HEIGHT, ROW_INSET, SECTION_GAP, SHADOW_ROOM, WEIGHT_LABEL, WEIGHT_TITLE,
 };
@@ -102,9 +102,8 @@ impl Sample {
     }
 
     fn glass(&self, shape: Shape, cx: &App) -> Div {
-        let glass = Glass::new(shape.radius);
-        self.tint
-            .map_or(glass, |opacity| glass.tint_opacity(opacity))
+        Glass::new(shape.radius)
+            .tint_opacity(self.tint.unwrap_or(GLASS_OPACITY))
             .build(cx)
             .absolute()
             .left(shape.bounds.left())

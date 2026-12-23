@@ -1,4 +1,5 @@
-use crate::draw::{self, ESCAPE, Shapes, dismiss_outside};
+use crate::darkness::Darkness;
+use crate::draw::{self, ESCAPE, On, Shapes, dismiss_outside};
 use crate::frames::FrameLog;
 use crate::geometry::{edge_window, edge_window_from};
 use crate::item::Placement;
@@ -12,7 +13,7 @@ use gpui::{
     layer_shell::{Anchor, KeyboardInteractivity, Layer},
     point, px, size,
 };
-use nova_look::{LookStyled, Shape, ShellWindow, region, set_blur_region};
+use nova_look::{Backdrop, LookStyled, Shape, ShellWindow, region, set_blur_region};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
@@ -35,6 +36,7 @@ pub(crate) struct Shared {
     pub stage: WeakEntity<StageView>,
     pub panels: OffStripPanels,
     pub beside: Rc<Cell<Pixels>>,
+    pub darkness: Rc<RefCell<Darkness>>,
 }
 
 pub(crate) struct PanelWindow {
@@ -49,6 +51,7 @@ pub(crate) struct PanelWindow {
     frames: Option<FrameLog>,
     size: Size<Pixels>,
     beside: Rc<Cell<Pixels>>,
+    darkness: Rc<RefCell<Darkness>>,
 }
 
 fn parked() -> Size<Pixels> {
@@ -61,7 +64,7 @@ pub(crate) fn open(
     log_frames: bool,
     cx: &mut App,
 ) -> Option<WindowHandle<PanelWindow>> {
-    let Shared { stage, panels, beside } = shared;
+    let Shared { stage, panels, beside, darkness } = shared;
     let screen_size = screen.size;
     let mut shell = ShellWindow::new(screen.id, parked());
     // Hyprland ignored a change of layer before a surface's first frame, so the layer is set from the start:
@@ -84,6 +87,7 @@ pub(crate) fn open(
             frames,
             size: parked(),
             beside,
+            darkness,
         })
     });
     match opened {
@@ -147,7 +151,7 @@ impl PanelWindow {
         }
     }
 
-    fn draw(&self, viewport: Size<Pixels>, now: Instant, cx: &App) -> Drawn {
+    fn draw(&self, viewport: Size<Pixels>, behind: Option<&Backdrop>, now: Instant, cx: &App) -> Drawn {
         let screen = self.screen;
         let origin = point(screen.width - viewport.width, px(0.0));
         let shown = |panel: &PanelItem| !panel.closed(now) || panel.cover.get();
@@ -157,7 +161,7 @@ impl PanelWindow {
             let panel = &off_strip.panel;
             let frame = draw::frame(panel, off_strip.pill_box(), screen, now);
             let shapes = if frame.glassy { &self.glass } else { &self.plain };
-            drawn.panels.push(draw::panel(panel, &frame, origin, shapes, cx));
+            drawn.panels.push(draw::panel(panel, &frame, On { origin, shapes, behind }, cx));
             drawn.moving |= panel.moving(now);
             drawn.handing_back |= panel.closed(now);
             drawn.covers.push(panel.cover.clone());
@@ -229,9 +233,11 @@ impl Render for PanelWindow {
         self.glass.borrow_mut().clear();
         self.plain.borrow_mut().clear();
         let viewport = window.viewport_size();
-        let drawn = self.draw(viewport, now, cx);
+        let behind = self.darkness.borrow_mut().behind(self.screen, now, window, cx);
+        let turning = self.beside.get() > px(0.0) && self.darkness.borrow().turning(now);
+        let drawn = self.draw(viewport, behind.as_ref(), now, cx);
         self.fit(drawn.needs, drawn.moving, window, cx);
-        if drawn.moving {
+        if drawn.moving || turning {
             window.request_animation_frame();
         }
         if drawn.handing_back {

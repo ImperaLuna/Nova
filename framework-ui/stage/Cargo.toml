@@ -12,7 +12,9 @@
 #
 # Allowed workspace crates:
 # - nova-daemon-info
+# - nova-desktop-info
 # - nova-look
+# - nova-screen-copy
 # - nova-ui-client
 
 [package]
@@ -28,7 +30,9 @@ workspace = "../../app-ui"
 [dependencies]
 gpui.workspace = true
 nova-daemon-info.workspace = true
+nova-desktop-info.workspace = true
 nova-look.workspace = true
+nova-screen-copy.workspace = true
 nova-ui-client.workspace = true
 
 [lints]
