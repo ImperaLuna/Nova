@@ -116,10 +116,10 @@ publish = false
 # one commit each, whose message says why it is there and how to move it to
 # the next release. A new pin changes the hash in packaging/nix/nova-ui.nix,
 # app-ui/deny.toml's list if the source moved, and the links to it in code.
-gpui = { git = "https://github.com/ImperaLuna/gpui", rev = "5445e6348ff1a76dc67a043eef18b8e8d1af3692", version = "0.3.0" }
+gpui = { git = "https://github.com/ImperaLuna/gpui", rev = "6b741d233673a3e8e82038eaf3e8c3d5419afeb6", version = "0.3.0" }
 # The platform half of GPUI (windows, input, the renderer). Wayland is off
 # by default; without it the program runs but never opens a window.
-gpui_platform = { git = "https://github.com/ImperaLuna/gpui", rev = "5445e6348ff1a76dc67a043eef18b8e8d1af3692", version = "0.3.0", features = ["wayland"] }
+gpui_platform = { git = "https://github.com/ImperaLuna/gpui", rev = "6b741d233673a3e8e82038eaf3e8c3d5419afeb6", version = "0.3.0", features = ["wayland"] }
 # The versions GPUI's own tree already holds.
 futures = "0.3"
 # What GPUI reports its own errors through: nova-ui prints them, so a lost

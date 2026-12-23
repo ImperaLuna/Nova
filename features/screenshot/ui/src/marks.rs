@@ -8,7 +8,7 @@ use gpui::{
     px, size,
 };
 use nova_look::{ShellWindow, Theme, set_blur_region};
-use nova_stage::Screen;
+use nova_stage::{Screen, Stage};
 
 const NAMESPACE: &str = "nova-recording";
 const RESTING: Pixels = px(1.0);
@@ -35,13 +35,7 @@ impl MarksWindow {
                 Self { screen, capture, sized: None, _followed: followed }
             })
         });
-        match opened {
-            Ok(window) => Some(window),
-            Err(error) => {
-                eprintln!("ERROR nova-ui: can't open the recording marks' window: {error:#}");
-                None
-            }
-        }
+        Stage::opened(opened, "recording marks' window", cx)
     }
 
     pub fn set_screen(&mut self, screen: &Screen, cx: &mut Context<Self>) {

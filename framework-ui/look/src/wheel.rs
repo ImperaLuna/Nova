@@ -3,7 +3,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 
-// GPUI on Wayland reports a wheel notch as 3 lines and multiplies a smooth delta by 3: https://github.com/ImperaLuna/gpui/blob/5445e6348ff1a76dc67a043eef18b8e8d1af3692/crates/gpui_platform_linux/src/linux/wayland/client.rs#L2985-L3018
+// GPUI on Wayland reports a wheel notch as 3 lines and multiplies a smooth delta by 3: https://github.com/ImperaLuna/gpui/blob/6b741d233673a3e8e82038eaf3e8c3d5419afeb6/crates/gpui_platform_linux/src/linux/wayland/client.rs#L3048-L3081
 const NOTCH_LINES: f32 = 3.0;
 const NOTCH_PIXELS: f32 = 45.0;
 

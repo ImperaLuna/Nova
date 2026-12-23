@@ -157,7 +157,7 @@ pub fn under_region(region: Bounds<Pixels>, item: Size<Pixels>, screen: Size<Pix
 }
 
 // GPUI rounds a box's top and height to device pixels separately, so boxes meeting on a fractional edge overlap:
-// https://github.com/ImperaLuna/gpui/blob/5445e6348ff1a76dc67a043eef18b8e8d1af3692/crates/gpui/src/taffy.rs#L587-L589
+// https://github.com/ImperaLuna/gpui/blob/6b741d233673a3e8e82038eaf3e8c3d5419afeb6/crates/gpui/src/taffy.rs#L587-L589
 pub fn on_pixels(region: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
     let edge = |value: Pixels, round: fn(f32) -> f32| px(round(f32::from(value) * scale) / scale);
     let near = point(edge(region.origin.x, f32::floor), edge(region.origin.y, f32::floor));

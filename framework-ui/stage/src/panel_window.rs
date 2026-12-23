@@ -63,7 +63,7 @@ pub(crate) fn open(
     shared: Shared,
     log_frames: bool,
     cx: &mut App,
-) -> Option<WindowHandle<PanelWindow>> {
+) -> gpui::Result<WindowHandle<PanelWindow>> {
     let Shared { stage, panels, beside, darkness } = shared;
     let screen_size = screen.size;
     let mut shell = ShellWindow::new(screen.id, parked());
@@ -74,7 +74,7 @@ pub(crate) fn open(
     shell.namespace = PANEL_NAMESPACE;
     let frames = log_frames.then(|| FrameLog::new(format!("{}/panels", screen.name), screen.refresh, Instant::now()));
     beside.set(px(0.0));
-    let opened = cx.open_window_sync(shell.options(), move |_, cx| {
+    cx.open_window_sync(shell.options(), move |_, cx| {
         cx.new(|cx| PanelWindow {
             stage,
             panels,
@@ -89,14 +89,7 @@ pub(crate) fn open(
             beside,
             darkness,
         })
-    });
-    match opened {
-        Ok(window) => Some(window),
-        Err(error) => {
-            eprintln!("ERROR nova-ui: can't open the window for panels off the strip: {error:#}");
-            None
-        }
-    }
+    })
 }
 
 struct Drawn {

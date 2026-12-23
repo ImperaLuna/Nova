@@ -104,13 +104,7 @@ impl PickerWindow {
                 }
             })
         });
-        match opened {
-            Ok(window) => Some(window),
-            Err(error) => {
-                eprintln!("ERROR nova-ui: can't open the region picker's window: {error:#}");
-                None
-            }
-        }
+        Stage::opened(opened, "region picker's window", cx)
     }
 
     pub fn set_screen(&mut self, screen: &Screen, window: &mut Window, cx: &mut Context<Self>) {

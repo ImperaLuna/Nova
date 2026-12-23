@@ -18,14 +18,23 @@ use std::process::ExitCode;
 
 struct GpuiErrors;
 
+// GPUI names each window that lost its device, once; wgpu repeats the loss at every try:
+// https://github.com/gfx-rs/wgpu/blob/wgpu-core-v31.0.1/wgpu-core/src/device/resource.rs#L5674
+const DEVICE_LOST_LOG: &str = "wgpu_core::device::resource";
+const DRAWN_AGAIN_LOG: &str = "gpui::gpu_recovery";
+
 impl log::Log for GpuiErrors {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.level() <= log::Level::Error
+        match metadata.target() {
+            DEVICE_LOST_LOG => false,
+            DRAWN_AGAIN_LOG => true,
+            _ => metadata.level() <= log::Level::Error,
+        }
     }
 
     fn log(&self, record: &log::Record<'_>) {
         if self.enabled(record.metadata()) {
-            eprintln!("ERROR nova-ui: gpui: {}", record.args());
+            eprintln!("{} nova-ui: gpui: {}", record.level(), record.args());
         }
     }
 
@@ -36,7 +45,7 @@ fn main() -> ExitCode {
     memory::give_back_large_blocks();
     process_name::follow_command_line();
     if log::set_logger(&GpuiErrors).is_ok() {
-        log::set_max_level(log::LevelFilter::Error);
+        log::set_max_level(log::LevelFilter::Info);
     }
     let args = match Args::parse(std::env::args().skip(1)) {
         Ok(args) => args,
