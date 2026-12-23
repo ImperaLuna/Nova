@@ -38,7 +38,7 @@ impl Settings {
         let fallback = "broken settings, using the defaults";
         let config = logged(config::read(&sources.config), fallback, logger).unwrap_or_default();
         let selection = logged(features::read_selection(&sources.selection), fallback, logger).unwrap_or_default();
-        warn_unknown_modes(&sources.manifests, &selection, logger);
+        warn_unknown_names(&sources.manifests, &selection, logger);
         let features = features::states(&sources.manifests, &selection, &sources.path_var);
         let theme = resolve_theme(sources, &config, logger);
         hub.publish(&nova_theme_info::Event::Theme(theme.clone()));
@@ -64,7 +64,7 @@ impl Settings {
             return;
         }
         logger.info(LOG_SOURCE, "settings changed, applying them");
-        warn_unknown_modes(&sources.manifests, &selection, logger);
+        warn_unknown_names(&sources.manifests, &selection, logger);
         let features = features::states(&sources.manifests, &selection, &sources.path_var);
         if self.config.theme != config.theme {
             let theme = resolve_theme(sources, &config, logger);
@@ -129,7 +129,10 @@ fn publish_features(before: &[FeatureState], features: &[FeatureState], hub: &Hu
     }
 }
 
-fn warn_unknown_modes(manifests: &[Manifest], selection: &Selection, logger: &Logger) {
+fn warn_unknown_names(manifests: &[Manifest], selection: &Selection, logger: &Logger) {
+    for id in selection.unknown_features(manifests) {
+        logger.warn("features", &format!("features.toml names \"{id}\", which isn't a feature, so it's ignored"));
+    }
     for (id, mode) in selection.unknown_modes(manifests) {
         logger.warn("features", &format!("{id} has no mode \"{mode}\" (features.toml), so it runs in its default"));
     }

@@ -272,7 +272,7 @@ fn test_modules(dir: &Path, icons: &Arc<Icons>) -> modules::Sources {
         session_lock: dir.to_owned(),
         screenshots: dir.to_owned(),
         recordings: (),
-        wallpaper: wallpaper::Sources { state_dir: dir.to_owned(), home: None },
+        wallpaper: wallpaper::Sources { state_dir: dir.to_owned() },
     }
 }
 

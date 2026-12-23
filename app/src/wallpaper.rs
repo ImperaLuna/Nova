@@ -2,12 +2,10 @@ use crate::Daemon;
 use nova_base::lock;
 use nova_carrier::Outcome;
 use nova_socket::{Answer, Caller, done, value};
-use nova_wallpaper::WallpaperConfig;
+use nova_wallpaper::{FEATURE_ID, WallpaperConfig};
 use nova_wallpaper_api::Command;
 use std::path::PathBuf;
 use std::sync::Arc;
-
-use nova_wallpaper::{ENGINE_FEATURE_ID, FEATURE_ID};
 
 pub struct Wallpaper(Arc<nova_wallpaper::Wallpaper>);
 
@@ -42,7 +40,6 @@ fn folder(daemon: &Daemon) -> Answer {
 #[derive(Clone)]
 pub struct Sources {
     pub state_dir: PathBuf,
-    pub home: Option<PathBuf>,
 }
 
 impl nova_modules::Module for Wallpaper {
@@ -52,7 +49,7 @@ impl nova_modules::Module for Wallpaper {
     type Config = WallpaperConfig;
 
     fn sources(env: &crate::modules::Env) -> Sources {
-        Sources { state_dir: env.args.state_dir.clone(), home: env.home.clone() }
+        Sources { state_dir: env.args.state_dir.clone() }
     }
 
     fn config(config: &crate::config::Config) -> WallpaperConfig {
@@ -68,7 +65,6 @@ impl nova_modules::Module for Wallpaper {
         let compositor = ctx.compositor.as_ref();
         let wallpaper = nova_wallpaper::Wallpaper::start(
             &sources.state_dir,
-            sources.home.clone(),
             ctx.path_var.clone(),
             compositor.is_some(),
             Arc::clone(&ctx.logger),
@@ -90,8 +86,7 @@ impl nova_modules::Module for Wallpaper {
         config: &WallpaperConfig,
         features: &[nova_daemon_info::FeatureState],
     ) -> nova_modules::Reconfigure {
-        let ready = |id| crate::features::is_ready(features, id);
-        self.configure(ready(FEATURE_ID), ready(ENGINE_FEATURE_ID), config);
+        self.configure(crate::features::is_ready(features, FEATURE_ID), config);
         nova_modules::Reconfigure::InPlace
     }
 

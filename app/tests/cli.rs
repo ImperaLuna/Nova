@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "test setup should fail loudly")]
 
-use nova_daemon_info::{Status, UiState};
+use nova_daemon_info::{FeatureStatus, Status, UiState};
 use nova_test_support::TempDir;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -107,6 +107,16 @@ fn an_old_ui_key_in_features_toml_is_named() {
     let novad = novad_with_a_stand_in_ui("ui-old", "ui = \"gpui\"");
     status_once_the_ui_runs(&novad);
     assert!(log(&novad).contains("unknown field `ui`"), "{}", log(&novad));
+}
+
+#[test]
+fn a_removed_feature_in_features_toml_is_named_once() {
+    let novad = Novad::start_with("feature-gone", "enabled = [\"wallpaper-engine\"]\ndisabled = [\"wallpaper\"]\n");
+    let status: Status = serde_json::from_str(&stdout(&novad.run(&["status", "--json"]))).unwrap();
+    let wallpaper = status.features.iter().find(|feature| feature.id == "wallpaper").unwrap();
+    assert_eq!(wallpaper.status, FeatureStatus::Off, "the rest of the file still counts");
+    let log = std::fs::read_to_string(nova_paths::log_file(&novad.dir.join("logs"))).unwrap();
+    assert_eq!(log.matches("names \"wallpaper-engine\"").count(), 1, "{log}");
 }
 
 #[test]
@@ -245,7 +255,6 @@ fn wallpaper_says_why_it_cant() {
     std::fs::write(&image, "an image").unwrap();
     assert!(stderr(&["wallpaper", image.to_str().unwrap()]).contains("isn't ready"));
     assert!(stderr(&["wallpaper"]).contains("isn't ready"));
-    assert!(stderr(&["wallpaper", "2861349227"]).contains("isn't ready"), "a Workshop ID isn't a missing file");
     assert!(stderr(&["wallpaper", "--output", "DP-1"]).contains("<FILE>"), "an output needs a file");
 }
 
@@ -320,12 +329,9 @@ struct DaemonProcess {
 
 impl DaemonProcess {
     fn start(name: &str) -> Self {
-        Self::start_in(TempDir::new(name), "", |command| command)
-    }
-
-    fn start_in(dir: TempDir, config: &str, set_up: impl FnOnce(&mut Command) -> &mut Command) -> Self {
+        let dir = TempDir::new(name);
         let notes = dir.join("notes").display().to_string();
-        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n{config}")).unwrap();
+        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n")).unwrap();
         let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../features");
         let mut command = Command::new(env!("CARGO_BIN_EXE_nova"));
         command
@@ -351,7 +357,7 @@ impl DaemonProcess {
             .arg(dir.join("claude/.credentials.json"))
             .arg("--claude-desktop-config")
             .arg(dir.join("claude-desktop/config.json"));
-        let child = set_up(&mut command).spawn().unwrap();
+        let child = command.spawn().unwrap();
         Self { dir, child }
     }
 
@@ -457,36 +463,4 @@ fn claude_statusline_stays_quiet_without_novad() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
-}
-
-fn alive(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
-}
-
-#[test]
-fn no_wallpaper_engine_outlives_novad() {
-    let dir = TempDir::new("engine-outlives");
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let (video, started) = (dir.join("rain.webm"), dir.join("engine"));
-    std::fs::write(&video, "frames").unwrap();
-    std::fs::write(dir.join("features.toml"), "enabled = [\"wallpaper-engine\"]\ndisabled = [\"wallpaper\"]\n")
-        .unwrap();
-    let ignores_sigterm = format!("trap '' TERM\necho $$ > '{}'\nexec sleep 60", started.display());
-    nova_test_support::write_program(&bin, "linux-wallpaperengine", &ignores_sigterm);
-    let config = format!("[wallpaper.outputs]\nDP-1 = {:?}\n", video.display().to_string());
-    let mut daemon = DaemonProcess::start_in(dir, &config, |command| {
-        command
-            .env("PATH", nova_test_support::fake_path(&bin, &["sleep"]))
-            .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
-            .env_remove("WAYLAND_DISPLAY")
-    });
-    const WAIT: Duration = Duration::from_secs(10);
-    let engine: u32 = nova_test_support::eventually(WAIT, "the engine to start", || {
-        std::fs::read_to_string(&started).ok()?.trim().parse().ok()
-    });
-    // SAFETY: kill only sends a signal.
-    unsafe { libc::kill(daemon.child.id().cast_signed(), libc::SIGTERM) };
-    daemon.child.wait().unwrap();
-    nova_test_support::wait_until(WAIT, "the engine to go with novad", || !alive(engine));
 }

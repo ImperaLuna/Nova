@@ -5,7 +5,7 @@
 # drawn in (`programs.nova.fonts.enable`).
 #
 #   programs.nova.enable = true;
-#   programs.nova.features.wallpaper-engine.enable = true;
+#   programs.nova.features.x11-tray.enable = true;
 #
 # `packages`: the flake's packages, by system.
 { packages }:

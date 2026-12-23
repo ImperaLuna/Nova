@@ -6,7 +6,7 @@
 # (`programs.nova.fonts.enable`).
 #
 #   programs.nova.enable = true;
-#   programs.nova.features.wallpaper-engine.enable = true;
+#   programs.nova.features.x11-tray.enable = true;
 #
 # Nova Files installs through its own module (`programs.nova-files`), which
 # this one imports, in the feature's mode:

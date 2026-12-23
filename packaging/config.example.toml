@@ -23,4 +23,4 @@ name = "Luna"
 path = "~/Pictures/Wallpapers/dusk.jpg"
 folder = "~/Pictures/Wallpapers"
 [wallpaper.outputs]
-DP-2 = "2861349227"  # a Wallpaper Engine Workshop item
+DP-2 = "~/Pictures/Wallpapers/tide.jpg"

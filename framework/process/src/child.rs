@@ -123,28 +123,9 @@ pub fn die_with_novad(command: &mut Command, signal: libc::c_int) {
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum WhenNovadDies {
-    Ask,
-    Kill,
-}
-
-impl WhenNovadDies {
-    fn signal(self) -> libc::c_int {
-        match self {
-            Self::Ask => libc::SIGTERM,
-            Self::Kill => libc::SIGKILL,
-        }
-    }
-}
-
-pub fn watch(
-    command: &mut Command,
-    when_novad_dies: WhenNovadDies,
-    exited: impl FnOnce(Exited) + Send + 'static,
-) -> std::io::Result<u32> {
+pub fn watch(command: &mut Command, exited: impl FnOnce(Exited) + Send + 'static) -> std::io::Result<u32> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    die_with_novad(command, when_novad_dies.signal());
+    die_with_novad(command, libc::SIGTERM);
     let mut child = command.spawn()?;
     let pid = child.id();
     let errors = drain(child.stderr.take());
