@@ -139,6 +139,7 @@ impl Notes {
         match self.trash_both(file.as_deref(), &self.store.path(&deleted.id)) {
             Ok(()) => {
                 state.notes.remove(&deleted.id);
+                state.behind.remove(&deleted.id);
                 state.session.forget(&deleted.id);
                 state.problems.trashing = None;
                 Ok(())

@@ -663,6 +663,42 @@ fn deleting_leaves_a_file_that_stopped_being_the_note_s() {
 }
 
 #[test]
+fn a_soft_save_never_opens_the_saved_files() {
+    let mut fixture = Fixture::new("light-rescan");
+    for title in ["One", "Two"] {
+        let id = fixture.written(title, "text");
+        fixture.notes.save(&id).unwrap();
+    }
+    let typed = fixture.written("Typed", "text");
+    let restored = fixture.written("Restored", "text");
+    fixture.notes.stop();
+    let aside = fixture.dir.join("aside.json");
+    std::fs::rename(fixture.soft_file(&restored), &aside).unwrap();
+    fixture.restart();
+    let opened = nova_inotify::Inotify::new(libc::IN_OPEN).unwrap();
+    opened.watch(&fixture.dir.join("Documents/Notes")).unwrap();
+    fixture.write(&typed, "typed");
+    std::fs::rename(&aside, fixture.soft_file(&restored)).unwrap();
+    wait_until(FOLLOWS_WITHIN, "the store's rescan", || fixture.shown().notes.len() == 4);
+    let seen = opened.read_until(Some(std::time::Instant::now())).unwrap().unwrap();
+    assert_eq!(seen.found.into_iter().map(|change| change.path).collect::<Vec<_>>(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn an_edit_from_another_app_shows_once_typing_is_undone() {
+    let mut fixture = Fixture::new("follow-undone");
+    let id = fixture.written("Today", "first");
+    fixture.notes.save(&id).unwrap();
+    fixture.write(&id, "typed");
+    fixture.notes.stop();
+    fixture.put_file("Today.txt", "theirs");
+    fixture.restart();
+    assert_eq!(fixture.text(&id), "typed");
+    fixture.write(&id, "first");
+    wait_until(FOLLOWS_WITHIN, "the note to take the file's text", || fixture.text(&id) == "theirs");
+}
+
+#[test]
 fn a_rename_that_can_t_remove_the_old_file_still_owns_the_new_one() {
     let mut fixture = Fixture::new("rename-stuck");
     let id = fixture.written("Today", "text");

@@ -20,7 +20,7 @@ use nova_notes_api::{
 };
 use serde::Deserialize;
 use session::Session;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use store::Store;
@@ -75,12 +75,13 @@ pub struct Notes {
     hub: Arc<Hub>,
     logger: Arc<Logger>,
     state: Mutex<State>,
-    watcher: Mutex<Option<nova_inotify::Stopper>>,
+    watchers: Mutex<Vec<nova_inotify::Stopper>>,
 }
 
 #[derive(Default)]
 struct State {
     notes: BTreeMap<String, Kept>,
+    behind: BTreeSet<String>,
     session: Session,
     deleted: Option<Deleted>,
     unfinished: Option<Unfinished>,
@@ -122,7 +123,7 @@ impl Notes {
             hub,
             logger,
             state: Mutex::default(),
-            watcher: Mutex::default(),
+            watchers: Mutex::default(),
         });
         notes.watch();
         notes.load();
@@ -142,7 +143,7 @@ impl Notes {
 
     pub fn stop(&self) {
         lock(&self.state).stopped = true;
-        if let Some(watcher) = lock(&self.watcher).take() {
+        for watcher in lock(&self.watchers).drain(..) {
             watcher.stop();
         }
     }
