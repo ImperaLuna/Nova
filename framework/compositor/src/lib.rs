@@ -1,5 +1,4 @@
 mod hyprland;
-mod niri;
 
 use nova_desktop_info::{Capability, Desktop, EVENT, Output, Step, TOPIC, Workspace, WorkspaceId};
 
@@ -33,14 +32,12 @@ pub trait Backend: Send + Sync {
     fn focus_window(&self, app_ids: &[String], here: &Workspace) -> Result<bool, String>;
 
     fn window_workspace(&self, app_ids: &[String], here: &Workspace) -> Result<Option<WorkspaceId>, String>;
+
     fn restores_session_lock(&self) -> Result<bool, String>;
 }
 
 pub fn detect(env: impl Fn(&str) -> Option<OsString>) -> Option<Box<dyn Backend>> {
     let set = |name: &str| env(name).filter(|value| !value.is_empty());
-    if let Some(socket) = set(niri::SOCKET_VAR) {
-        return Some(Box::new(niri::Niri::new(socket.into())));
-    }
     let instance = set(hyprland::INSTANCE_VAR)?;
     let runtime_dir = PathBuf::from(set("XDG_RUNTIME_DIR")?);
     Some(Box::new(hyprland::Hyprland::new(hyprland::socket_dir(&runtime_dir, &instance))))

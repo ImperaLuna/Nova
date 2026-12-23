@@ -1,8 +1,6 @@
 use super::*;
 use nova_desktop_info::FocusedWindow;
 
-const NIRI_HANDLED: &str = r#"{"Ok":"Handled"}"#;
-
 struct Recording {
     dir: PathBuf,
     events: String,
@@ -33,36 +31,6 @@ impl Recording {
 }
 
 type Followed = Vec<(String, Desktop)>;
-
-fn niri_ask(recording: &Recording, index: usize) -> impl FnMut() -> Result<serde_json::Value, String> + '_ {
-    move || Ok(serde_json::from_str(&recording.answer(index, "outputs")).unwrap())
-}
-
-fn follow_niri(recording: &Recording) -> Followed {
-    let mut state = niri::State::default();
-    let mut followed = Vec::new();
-    for (index, step) in recording.steps.iter().enumerate() {
-        for line in recording.lines(index).filter(|line| *line != NIRI_HANDLED) {
-            state.apply(line).unwrap();
-        }
-        state.catch_up(&mut niri_ask(recording, index)).unwrap();
-        followed.push((step.name.clone(), state.desktop()));
-    }
-    followed
-}
-
-fn niri_answer(recording: &Recording, index: usize) -> Desktop {
-    let mut state = niri::State::default();
-    let event = |name: &str, field: &str, query: &str| {
-        let answer: serde_json::Value = serde_json::from_str(&recording.answer(index, query)).unwrap();
-        serde_json::json!({ name: { field: answer } }).to_string()
-    };
-    state.apply(&event("WorkspacesChanged", "workspaces", "workspaces")).unwrap();
-    state.apply(&event("WindowsChanged", "windows", "windows")).unwrap();
-    state.apply(&event("KeyboardLayoutsChanged", "keyboard_layouts", "keyboard-layouts")).unwrap();
-    state.catch_up(&mut niri_ask(recording, index)).unwrap();
-    state.desktop()
-}
 
 fn hyprland_ask(recording: &Recording, index: usize) -> impl FnMut(&str) -> Result<String, String> + '_ {
     move |request: &str| {
@@ -204,18 +172,6 @@ fn window(desktop: &Desktop) -> Option<FocusedWindow> {
 }
 
 #[test]
-fn niri_events_add_up_to_what_niri_reports() {
-    let recording = Recording::load("niri");
-    let followed = follow_niri(&recording);
-    for (index, (name, desktop)) in followed.iter().enumerate() {
-        assert_eq!(without_layout(desktop.clone()), niri_answer(&recording, index), "after {name:?}");
-    }
-    check_the_script(&followed);
-    let opened = step(&followed, "open first window");
-    assert_eq!(focused_workspace(opened).active_window, window(opened).map(|window| window.id));
-}
-
-#[test]
 fn hyprland_events_add_up_to_what_hyprland_reports() {
     let recording = Recording::load("hyprland");
     let followed = follow_hyprland(&recording);
@@ -294,10 +250,9 @@ fn the_compositor_comes_from_its_variables() {
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
         move |name| vars.iter().find(|(var, _)| *var == name).map(|(_, value)| OsString::from(value))
     }
-    assert_eq!(detect(env(&[("NIRI_SOCKET", "/run/user/1000/niri.sock")])).unwrap().name(), "niri");
     let hyprland = env(&[("HYPRLAND_INSTANCE_SIGNATURE", "abc"), ("XDG_RUNTIME_DIR", "/run/user/1000")]);
     assert_eq!(detect(hyprland).unwrap().name(), "Hyprland");
-    assert!(detect(env(&[("NIRI_SOCKET", "")])).is_none());
+    assert!(detect(env(&[("HYPRLAND_INSTANCE_SIGNATURE", ""), ("XDG_RUNTIME_DIR", "/run/user/1000")])).is_none());
     assert!(detect(env(&[("SWAYSOCK", "/run/user/1000/sway.sock")])).is_none());
 }
 
@@ -315,12 +270,26 @@ fn hyprland_says_whether_a_new_lock_screen_may_take_the_lock_over() {
 
 #[test]
 fn stepping_stops_at_either_end() {
-    let followed = follow_niri(&Recording::load("niri"));
+    let followed = follow_hyprland(&Recording::load("hyprland"));
     let desktop = step(&followed, "focus the previous workspace");
     let output = &desktop.outputs.iter().find(|output| output.focused).unwrap().name;
     assert_eq!(neighbour(desktop, output, Step::Next).unwrap().unwrap().name, "web");
     assert_eq!(neighbour(desktop, output, Step::Previous).unwrap(), None);
     assert!(neighbour(desktop, "nope", Step::Next).unwrap_err().contains("no output"));
+}
+
+#[test]
+fn stepping_shows_the_workspace_beside_the_active_one() {
+    let followed = follow_hyprland(&Recording::load("hyprland"));
+    let desktop = step(&followed, "focus the previous workspace").clone();
+    let output = desktop.outputs.iter().find(|output| output.focused).unwrap().clone();
+    let web = output.workspaces.iter().find(|workspace| workspace.name == "web").unwrap().id;
+    let shown = Arc::new(Shown::default());
+    let compositor = compositor(Box::new(Arc::clone(&shown)), Some(desktop));
+    compositor.step_workspace(&output.name, Step::Previous).unwrap();
+    assert!(lock(&shown.0).is_empty(), "nothing before the first one");
+    compositor.step_workspace(&output.name, Step::Next).unwrap();
+    assert_eq!(*lock(&shown.0), [web]);
 }
 
 #[test]
@@ -334,67 +303,6 @@ fn stepping_skips_the_special_workspace() {
     let hidden = step(&followed, "hide a window in the special workspace");
     assert!(hidden.outputs[0].workspaces[0].special, "{hidden:#?}");
     assert_eq!(neighbour(hidden, output, Step::Previous).unwrap(), None);
-}
-
-#[test]
-fn a_column_as_tall_as_the_output_is_not_fullscreen() {
-    let recording = Recording::load("niri");
-    let fullscreen_step = recording.steps.iter().position(|step| step.name == "fullscreen the focused window").unwrap();
-    let mut state = niri::State::default();
-    for index in 0..=fullscreen_step {
-        for line in recording.lines(index).filter(|line| *line != NIRI_HANDLED) {
-            state.apply(line).unwrap();
-        }
-    }
-    state.catch_up(&mut niri_ask(&recording, fullscreen_step)).unwrap();
-    let shown = |desktop: &Desktop| focused_workspace(desktop).fullscreen;
-    assert!(shown(&state.desktop()));
-
-    let (width, height) = (1280.0 / 2.0, 800.0);
-    let layout = serde_json::json!({"pos_in_scrolling_layout": [1, 1], "tile_size": [width, height]});
-    let window = focused_window_id(&recording, fullscreen_step);
-    state.apply(&serde_json::json!({"WindowLayoutsChanged": {"changes": [[window, layout]]}}).to_string()).unwrap();
-    assert!(!shown(&state.desktop()));
-}
-
-fn focused_window_id(recording: &Recording, index: usize) -> u64 {
-    let window: serde_json::Value = serde_json::from_str(&recording.answer(index, "focused-window")).unwrap();
-    window["id"].as_u64().unwrap()
-}
-
-#[test]
-fn a_fullscreen_column_scrolled_out_of_view_is_not_fullscreen() {
-    let recording = Recording::load("niri");
-    let fullscreen_step = recording.steps.iter().position(|step| step.name == "fullscreen the focused window").unwrap();
-    let mut state = niri::State::default();
-    for index in 0..=fullscreen_step {
-        for line in recording.lines(index).filter(|line| *line != NIRI_HANDLED) {
-            state.apply(line).unwrap();
-        }
-    }
-    state.catch_up(&mut niri_ask(&recording, fullscreen_step)).unwrap();
-    let shown = |state: &niri::State| focused_workspace(&state.desktop()).fullscreen;
-    assert!(shown(&state));
-
-    let full = focused_window_id(&recording, fullscreen_step);
-    let workspace = focused_workspace(&state.desktop()).id;
-    let (width, height) = (1280.0, 800.0);
-    let other = full + 100;
-    let window = |id: u64, column: usize, tile: (f64, f64)| {
-        serde_json::json!({"WindowOpenedOrChanged": {"window": {
-            "id": id, "title": "x", "workspace_id": workspace, "app_id": "x", "is_focused": id == other,
-            "layout": {"pos_in_scrolling_layout": [column, 1], "tile_size": [tile.0, tile.1]},
-        }}})
-        .to_string()
-    };
-    state.apply(&window(other, 1, (width / 2.0, height))).unwrap();
-    let active =
-        serde_json::json!({"WorkspaceActiveWindowChanged": {"workspace_id": workspace, "active_window_id": other}});
-    state.apply(&active.to_string()).unwrap();
-    state.apply(&window(full, 2, (width, height))).unwrap();
-    assert!(shown(&state), "beside the active column, it can share the screen");
-    state.apply(&window(full, 3, (width, height))).unwrap();
-    assert!(!shown(&state), "two columns away, it's out of view");
 }
 
 fn compositor(backend: Box<dyn Backend>, desktop: Option<Desktop>) -> Compositor {
@@ -446,7 +354,7 @@ impl Backend for Arc<Shown> {
 
 #[test]
 fn focusing_an_output_shows_its_workspace_unless_it_has_focus() {
-    let mut desktop = follow_niri(&Recording::load("niri")).pop().unwrap().1;
+    let mut desktop = follow_hyprland(&Recording::load("hyprland")).pop().unwrap().1;
     let mut other = desktop.outputs[0].clone();
     other.name = "DP-2".into();
     other.focused = false;
@@ -496,7 +404,7 @@ fn a_special_workspace_shows_on_one_output_and_is_listed_on_every_one() {
 
 #[test]
 fn output_listeners_hear_only_of_output_changes() {
-    let desktop = follow_niri(&Recording::load("niri")).pop().unwrap().1;
+    let desktop = follow_hyprland(&Recording::load("hyprland")).pop().unwrap().1;
     let compositor = compositor(Box::new(Arc::new(Shown::default())), None);
     let heard = Arc::new(Mutex::new(Vec::new()));
     let hearing = Arc::clone(&heard);

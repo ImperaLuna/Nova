@@ -1,36 +1,7 @@
 use super::*;
 
 #[test]
-fn niri_reaches_subscribers_and_status_and_takes_workspace_actions() {
-    let mut fake = None;
-    let novad = TestDaemon::with_compositor("niri", |dir| {
-        let (compositor, backend) = FakeCompositor::niri(dir);
-        fake = Some(compositor);
-        backend
-    });
-    let fake = fake.unwrap();
-    let (mut client, desktop) = follow_to_the_end(&novad);
-    assert_eq!(desktop["compositor"], "niri");
-    let status = client.request(2, "status", None);
-    assert_eq!(status["result"]["desktop"], desktop);
-
-    let web = workspace_id(&desktop, "web");
-    assert_eq!(client.request(3, "focus_workspace", Some(json!({"id": web})))["result"], Value::Null);
-    let output = focused_output(&desktop);
-    assert_eq!(
-        client.request(4, "step_workspace", Some(json!({"output": output, "step": "next"})))["result"],
-        Value::Null
-    );
-    let expected = |id: i64| json!({"Action": {"FocusWorkspace": {"reference": {"Id": id}}}}).to_string();
-    assert_eq!(fake.actions(), [expected(web), expected(web)], "workspace 1 is shown, so next is web");
-
-    let unknown = client.request(5, "focus_workspace", Some(json!({"id": 999})));
-    assert!(unknown["error"].as_str().unwrap().contains("no workspace 999"), "{unknown}");
-    assert_eq!(fake.actions().len(), 2, "unknown workspaces never reach niri");
-}
-
-#[test]
-fn hyprland_reaches_subscribers_and_takes_workspace_actions() {
+fn hyprland_reaches_subscribers_and_status_and_takes_workspace_actions() {
     let mut fake = None;
     let novad = TestDaemon::with_compositor("hyprland", |dir| {
         let (compositor, backend) = FakeCompositor::hyprland(dir);
@@ -40,6 +11,8 @@ fn hyprland_reaches_subscribers_and_takes_workspace_actions() {
     let fake = fake.unwrap();
     let (mut client, desktop) = follow_to_the_end(&novad);
     assert_eq!(desktop["compositor"], "Hyprland");
+    let status = client.request(4, "status", None);
+    assert_eq!(status["result"]["desktop"], desktop);
 
     let first = workspace_id(&desktop, "1");
     assert_eq!(client.request(2, "focus_workspace", Some(json!({"id": first})))["result"], Value::Null);
@@ -52,6 +25,12 @@ fn hyprland_reaches_subscribers_and_takes_workspace_actions() {
             r#"dispatch hl.dsp.workspace.toggle_special("magic")"#.into()
         ]
     );
+
+    let step = json!({"output": focused_output(&desktop), "step": "next"});
+    assert_eq!(client.request(5, "step_workspace", Some(step))["result"], Value::Null);
+    let unknown = client.request(6, "focus_workspace", Some(json!({"id": 999})));
+    assert!(unknown["error"].as_str().unwrap().contains("no workspace 999"), "{unknown}");
+    assert_eq!(fake.actions().len(), 2, "a step past the last workspace and an unknown one never reach Hyprland");
 }
 
 #[test]
@@ -76,7 +55,6 @@ fn hyprland_dispatchers_quote_what_they_name() {
         fullscreen: false,
         special: false,
         shown_elsewhere: false,
-        active_window: None,
     };
     backend.focus_workspace(&named).unwrap();
     let output = nova_desktop_info::Output { name: "DP-2".into(), focused: false, workspaces: Vec::new(), layout: 0 };
@@ -125,7 +103,8 @@ fn toggle_reaches_the_ui_once_it_listens() {
 
 #[test]
 fn toggle_names_the_focused_output() {
-    let novad = TestDaemon::open_following("toggle-niri", None, |_| {}, |dir| Some(FakeCompositor::niri(dir).1));
+    let novad =
+        TestDaemon::open_following("toggle-hyprland", None, |_| {}, |dir| Some(FakeCompositor::hyprland(dir).1));
     let (mut ui, desktop) = follow_to_the_end(&novad);
     ui.request(2, "subscribe", Some(json!({"topics": ["toggle"]})));
     let reply = novad.connect().request(1, "toggle", Some(json!({"panel": "ai-usage"})));

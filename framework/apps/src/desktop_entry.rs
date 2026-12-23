@@ -337,7 +337,7 @@ mod tests {
     use super::*;
 
     fn context(locale: &Locale) -> Context<'_> {
-        static DESKTOPS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| vec!["niri".into()]);
+        static DESKTOPS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| vec!["Hyprland".into()]);
         Context { locale, desktops: &DESKTOPS, path_var: "/bin:/usr/bin", autostart: false }
     }
 
@@ -389,13 +389,13 @@ mod tests {
         assert_eq!(entry(&format!("{base}Hidden=true\n")), Err(Skipped::Hidden));
         for extra in [
             "OnlyShowIn=GNOME;KDE;\n",
-            "NotShowIn=niri;\n",
+            "NotShowIn=Hyprland;\n",
             "TryExec=/nonexistent/program\n",
             "TryExec=no-such-program-anywhere\n",
         ] {
             assert_eq!(entry(&format!("{base}{extra}")), Err(Skipped::NotShown), "{extra}");
         }
-        assert!(entry(&format!("{base}OnlyShowIn=niri;\nTryExec=sh\n")).is_ok());
+        assert!(entry(&format!("{base}OnlyShowIn=Hyprland;\nTryExec=sh\n")).is_ok());
         assert_eq!(entry(&format!("{base}NoDisplay=true\n")), Err(Skipped::NotShown));
         assert!(!entry(&format!("{base}NoDisplay=true\nMimeType=text/plain;\n")).unwrap().listed);
         assert!(entry(base).unwrap().listed);

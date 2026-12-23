@@ -3,7 +3,7 @@ use nova_resources_api::AppUsage;
 use std::collections::HashMap;
 use std::path::Path;
 
-const SESSION_PROGRAMS: [&str; 4] = ["niri", "Hyprland", "sway", "systemd"];
+const SESSION_PROGRAMS: [&str; 3] = ["Hyprland", "sway", "systemd"];
 
 pub const NOVA_KEY: &str = "nova";
 const NOVA_NAME: &str = "Nova";
@@ -162,12 +162,12 @@ mod tests {
         let processes = [
             process(100, 1, "/usr/bin/nova", 1000, 10),
             process(101, 100, "/nix/store/x/bin/.quickshell-wrapped", 1000, 10),
-            process(7, 1, "/usr/bin/niri", 1000, 10),
+            process(7, 1, "/usr/bin/Hyprland", 1000, 10),
         ];
         let apps = top(Look { processes: &processes, used: &[0; 3], total_ticks: 1 }, 4096, ME, 6, |_| None);
         assert!(apps.iter().all(|app| app.protected), "{apps:?}");
         assert!(end(&processes, NOVA_KEY, ME).unwrap_err().contains("can't be ended"));
-        assert!(end(&processes, "/usr/bin/niri", ME).unwrap_err().contains("can't be ended"));
+        assert!(end(&processes, "/usr/bin/Hyprland", ME).unwrap_err().contains("can't be ended"));
         assert!(end(&processes, "/usr/bin/gone", ME).unwrap_err().contains("no app"));
     }
 

@@ -1,4 +1,4 @@
-use nova_carrier::{Envelope, Outcome, Response, Topic, encode};
+use nova_carrier::{Envelope, Outcome, Response, encode};
 use nova_daemon_info::{Command, Event, Status};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
@@ -68,21 +68,6 @@ impl Client {
     }
 
     pub fn request(&mut self, command: impl Serialize) -> Result<serde_json::Value, String> {
-        self.request_seeing_events(command, |_| {})
-    }
-
-    pub fn current(&mut self, topics: Vec<Topic>) -> Result<Vec<Sent>, String> {
-        self.request(Command::Subscribe { topics: topics.iter().map(|topic| topic.name().to_string()).collect() })?;
-        let mut events = Vec::new();
-        self.request_seeing_events(Command::Subscribe { topics: vec![] }, |event| events.push(event))?;
-        Ok(events)
-    }
-
-    fn request_seeing_events(
-        &mut self,
-        command: impl Serialize,
-        mut event: impl FnMut(Sent),
-    ) -> Result<serde_json::Value, String> {
         let id = self.next_id;
         self.next_id += 1;
         let line = encode(nova_carrier::Request { id: Some(id), command }).map_err(|e| e.to_string())?;
@@ -95,8 +80,7 @@ impl Client {
                         Outcome::Error(error) => Err(format!("novad: {error}")),
                     };
                 }
-                Message::Event(sent) => event(sent),
-                Message::Reply(_) => {}
+                Message::Event(_) | Message::Reply(_) => {}
             }
         }
     }

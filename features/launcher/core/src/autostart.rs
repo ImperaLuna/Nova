@@ -129,7 +129,7 @@ mod tests {
 
     fn ids(dirs: &[PathBuf]) -> Vec<String> {
         let locale = Locale::default();
-        let desktops = vec!["niri".to_string()];
+        let desktops = vec!["Hyprland".to_string()];
         let context = Context { locale: &locale, desktops: &desktops, path_var: "/bin:/usr/bin", autostart: true };
         entries(dirs, &context).0.into_iter().map(|entry| entry.id).collect()
     }
@@ -144,7 +144,7 @@ mod tests {
         write(&user, "discord.desktop", "");
         write(&user, "off.desktop", "X-GNOME-Autostart-enabled=false\n");
         write(&user, "gnome-only.desktop", "OnlyShowIn=GNOME;\n");
-        write(&user, "not-niri.desktop", "NotShowIn=niri;\n");
+        write(&user, "not-hyprland.desktop", "NotShowIn=Hyprland;\n");
         write(&user, "missing.desktop", "TryExec=surely-not-installed-anywhere\n");
         write(&user, "notes.txt", "");
         assert_eq!(ids(&[user, system]), ["discord.desktop", "steam.desktop"]);

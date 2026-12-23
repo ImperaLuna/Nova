@@ -1,9 +1,8 @@
 # Nova's home-manager module (homeManagerModules.default): Nova, the
 # packages of the features that are on, its systemd user unit started with
 # graphical-session.target, the features.toml novad reads, the Nova Files
-# app while the `nova-files` feature is on, and Nova's niri rules (blur) in
-# ~/.config/nova: include niri.kdl from niri's config. It also installs the
-# fonts Nova's look is drawn in (`programs.nova.fonts.enable`).
+# app while the `nova-files` feature is on, and the fonts Nova's look is
+# drawn in (`programs.nova.fonts.enable`).
 #
 #   programs.nova.enable = true;
 #   programs.nova.features.wallpaper-engine.enable = true;
@@ -65,14 +64,12 @@ in
       configFile = {
         "nova/features.toml".text = features.selectionFile cfg.features;
         # The package's own unit, linked where systemd looks, and wanted by
-        # graphical-session.target (which niri, and Hyprland through uwsm,
-        # start).
+        # graphical-session.target (which Hyprland starts through uwsm).
         "systemd/user/nova.service".source = unit;
         "systemd/user/graphical-session.target.wants/nova.service".source = unit;
         # Orders login apps (XDG autostart) after Nova, so they find its tray.
         "systemd/user/app-.service.d/nova.conf".source =
           "${cfg.package}/lib/systemd/user/app-.service.d/nova.conf";
-        "nova/niri.kdl".source = ../compositor/niri.kdl;
       };
     };
 

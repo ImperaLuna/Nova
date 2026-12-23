@@ -290,4 +290,4 @@ mod services;
 mod usage;
 mod wire;
 
-use fake_compositor::{FakeCompositor, focused_output, follow_to_the_end, workspace_id};
+use fake_compositor::{FakeCompositor, OPENED_WINDOW, SECOND_WINDOW, focused_output, follow_to_the_end, workspace_id};

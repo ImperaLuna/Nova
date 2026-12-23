@@ -227,13 +227,11 @@ fn a_launched_app_outlives_the_request_that_started_it() {
     assert_ne!(field("PPid:"), std::process::id().to_string(), "the app is novad's child");
 }
 
-fn focus_the_recorded_window(
-    name: &str,
-    fake: fn(&Path) -> (FakeCompositor, Box<dyn nova_compositor::Backend>),
-) -> (Vec<String>, Value, bool) {
+#[test]
+fn launching_an_open_app_focuses_its_window_where_it_is() {
     let mut compositor = None;
-    let novad = TestDaemon::with_launcher_following(name, |dir| {
-        let (fake, backend) = fake(dir);
+    let novad = TestDaemon::with_launcher_following("launcher-focus-hyprland", |dir| {
+        let (fake, backend) = FakeCompositor::hyprland(dir);
         compositor = Some(fake);
         backend
     });
@@ -248,44 +246,17 @@ fn focus_the_recorded_window(
     assert_eq!(client.request(2, "launcher_run", Some(launch))["result"], Value::Null);
     let event = client.launcher_until(|event| !event["recent"].as_array().unwrap().is_empty());
     assert_eq!(event["recent"], json!(["second.desktop"]), "focusing it counts as a launch");
-    let actions = compositor.actions();
+    let focused = [FakeCompositor::focusing(SECOND_WINDOW)];
+    assert_eq!(compositor.actions(), focused, "the window stays on its workspace");
 
     let fresh = json!({"provider": "apps", "id": "second.desktop", "output": output, "new_window": true});
     assert_eq!(client.request(3, "launcher_run", Some(fresh))["result"], Value::Null);
-    let ran = nova_test_support::holds_within(Duration::from_secs(5), || marker.exists());
-    assert_eq!(compositor.actions(), actions, "a new window leaves the open one alone");
+    assert!(ran(&marker), "asked for a new window, the app runs");
+    assert_eq!(compositor.actions(), focused, "a new window leaves the open one alone");
+    let outputs = desktop["outputs"].as_array().unwrap();
     let shown =
-        desktop["outputs"].as_array().unwrap().iter().find(|o| o["name"] == output.as_str()).unwrap()["workspaces"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|workspace| workspace["active"] == true)
-            .unwrap()
-            .clone();
-    (actions, shown, ran)
-}
-
-#[test]
-fn launching_an_open_app_on_niri_focuses_its_window_where_it_is() {
-    let (actions, shown, ran) = focus_the_recorded_window("launcher-focus-niri", FakeCompositor::niri);
-    let focused = json!({"Action": {"FocusWindow": {"id": 3}}});
-    assert_ne!(shown["name"], "web", "the recording shows another workspace there");
-    assert_eq!(actions, [focused.to_string()], "the window stays on its workspace");
-    assert!(ran, "asked for a new window, the app runs");
-}
-
-#[test]
-fn launching_an_open_app_on_hyprland_focuses_its_window_where_it_is() {
-    let (actions, shown, ran) = focus_the_recorded_window("launcher-focus-hyprland", FakeCompositor::hyprland);
-    assert_ne!(shown["name"], "web", "the recording shows another workspace there");
-    let steps: Vec<Value> = serde_json::from_str(&FakeCompositor::recorded("hyprland", "steps.json")).unwrap();
-    let clients = FakeCompositor::recorded("hyprland", &format!("{:02}/clients.json", steps.len() - 1));
-    let clients: Value = serde_json::from_str(&clients).unwrap();
-    let second = clients.as_array().unwrap().iter().find(|client| client["class"] == "nova-second").unwrap();
-    let address = second["address"].as_str().unwrap();
-    let focused = format!(r#"dispatch hl.dsp.focus({{ window = "address:{address}" }})"#);
-    assert_eq!(actions, [focused], "the window stays on its workspace");
-    assert!(ran, "asked for a new window, the app runs");
+        outputs.iter().flat_map(|output| output["workspaces"].as_array().unwrap()).find(|w| w["active"] == true);
+    assert_ne!(shown.unwrap()["name"], "magic", "the window is on a workspace that isn't shown");
 }
 
 #[test]
@@ -359,7 +330,7 @@ fn launching_a_tray_only_app_activates_its_item_then_starts_it_when_no_window_sh
             bus = Some(nova_session_bus::TestBus::start(&dir.join("bus")));
         },
         |dir| {
-            let (fake, backend) = FakeCompositor::niri(dir);
+            let (fake, backend) = FakeCompositor::hyprland(dir);
             compositor = Some(fake);
             Some(backend)
         },
@@ -416,7 +387,7 @@ fn a_tray_click_focuses_the_open_window_of_its_app() {
             bus = Some(nova_session_bus::TestBus::start(&dir.join("bus")));
         },
         |dir| {
-            let (fake, backend) = FakeCompositor::niri(dir);
+            let (fake, backend) = FakeCompositor::hyprland(dir);
             compositor = Some(fake);
             Some(backend)
         },
@@ -446,8 +417,8 @@ fn a_tray_click_focuses_the_open_window_of_its_app() {
     let click = client.request(3, "activate_tray_item", Some(json!({"address": address})));
     assert_eq!(click["result"], Value::Null, "{click}");
     assert_eq!(activated.load(std::sync::atomic::Ordering::SeqCst), 1, "the app hears the click");
-    let focused = json!({"Action": {"FocusWindow": {"id": 3}}});
-    assert_eq!(compositor.actions(), [focused.to_string()], "its open window takes focus where it is");
+    let focused = FakeCompositor::focusing(SECOND_WINDOW);
+    assert_eq!(compositor.actions(), [focused.as_str()], "its open window takes focus where it is");
     assert!(!ran(&marker), "an app with a window open isn't started, even if the click hid it");
 
     let gone = client.request(4, "activate_tray_item", Some(json!({"address": ":1.999/Nowhere"})));
@@ -466,7 +437,7 @@ fn a_tray_click_starts_its_app_when_no_window_shows() {
             bus = Some(nova_session_bus::TestBus::start(&dir.join("bus")));
         },
         |dir| {
-            let (fake, backend) = FakeCompositor::niri(dir);
+            let (fake, backend) = FakeCompositor::hyprland(dir);
             compositor = Some(fake);
             Some(backend)
         },
@@ -512,7 +483,7 @@ fn launching_an_app_whose_tray_icon_has_only_a_menu_starts_it_again_and_focuses_
             bus = Some(nova_session_bus::TestBus::start(&dir.join("bus")));
         },
         |dir| {
-            let (fake, backend) = FakeCompositor::niri(dir);
+            let (fake, backend) = FakeCompositor::hyprland(dir);
             compositor = Some(fake);
             Some(backend)
         },
@@ -538,7 +509,7 @@ fn launching_an_app_whose_tray_icon_has_only_a_menu_starts_it_again_and_focuses_
         let (marker, compositor) = (marker.clone(), Arc::clone(&compositor));
         std::thread::spawn(move || {
             if ran(&marker) {
-                compositor.open_window(9, "nova-third");
+                compositor.open_window("nova-third");
             }
         })
     };
@@ -547,9 +518,9 @@ fn launching_an_app_whose_tray_icon_has_only_a_menu_starts_it_again_and_focuses_
     assert_eq!(client.request(5, "launcher_run", Some(launch))["result"], Value::Null);
     shows.join().unwrap();
     assert!(marker.exists(), "its icon can't show its window, so the app is started again");
-    let focused = json!({"Action": {"FocusWindow": {"id": 9}}});
+    let focused = FakeCompositor::focusing(OPENED_WINDOW);
     nova_test_support::holds_within(nova_launcher::STARTED_WINDOW_WAIT, || !compositor.actions().is_empty());
-    assert_eq!(compositor.actions(), [focused.to_string()], "the window it shows takes focus");
+    assert_eq!(compositor.actions(), [focused.as_str()], "the window it shows takes focus");
 }
 
 #[test]
@@ -564,7 +535,7 @@ fn a_window_shown_from_a_tray_menu_takes_focus() {
             bus = Some(nova_session_bus::TestBus::start(&dir.join("bus")));
         },
         |dir| {
-            let (fake, backend) = FakeCompositor::niri(dir);
+            let (fake, backend) = FakeCompositor::hyprland(dir);
             compositor = Some(fake);
             Some(backend)
         },
@@ -594,17 +565,17 @@ fn a_window_shown_from_a_tray_menu_takes_focus() {
 
     let picked = client.request(3, "tray_menu_picked", Some(json!({"address": third})));
     assert_eq!(picked["result"], Value::Null, "{picked}");
-    compositor.open_window(9, "nova-third");
-    let focused = json!({"Action": {"FocusWindow": {"id": 9}}});
+    compositor.open_window("nova-third");
+    let focused = FakeCompositor::focusing(OPENED_WINDOW);
     nova_test_support::wait_until(Duration::from_secs(5), "the shown window to take focus", || {
         !compositor.actions().is_empty()
     });
-    assert_eq!(compositor.actions(), [focused.to_string()]);
+    assert_eq!(compositor.actions(), [focused.as_str()]);
 
     let picked = client.request(4, "tray_menu_picked", Some(json!({"address": second})));
     assert_eq!(picked["result"], Value::Null, "{picked}");
     nova_test_support::settle(Duration::from_millis(500));
-    assert_eq!(compositor.actions(), [focused.to_string()], "no other window took focus");
+    assert_eq!(compositor.actions(), [focused.as_str()], "no other window took focus");
 }
 
 fn notify(connection: &zbus::Connection, app: &str, entry: &str) -> u32 {
@@ -634,7 +605,7 @@ fn a_notification_click_focuses_the_window_its_app_shows_or_opens_an_app_that_ha
             bus = Some(nova_session_bus::TestBus::start(&dir.join("bus")));
         },
         |dir| {
-            let (fake, backend) = FakeCompositor::niri(dir);
+            let (fake, backend) = FakeCompositor::hyprland(dir);
             compositor = Some(fake);
             Some(backend)
         },
@@ -663,7 +634,7 @@ fn a_notification_click_focuses_the_window_its_app_shows_or_opens_an_app_that_ha
                 let (id, key): (u32, String) = message.body().deserialize().unwrap();
                 if key == "default" {
                     assert_eq!(id, clicked);
-                    compositor.open_window(9, "nova-third");
+                    compositor.open_window("nova-third");
                     return;
                 }
             }
@@ -675,8 +646,8 @@ fn a_notification_click_focuses_the_window_its_app_shows_or_opens_an_app_that_ha
     let click = client.request(3, "open_notification", Some(json!({"id": clicked, "output": output})));
     assert_eq!(click["result"], Value::Null, "{click}");
     shows.join().unwrap();
-    let focused = json!({"Action": {"FocusWindow": {"id": 9}}});
-    assert_eq!(compositor.actions(), [focused.to_string()], "the window it shows takes focus; a button moves none");
+    let focused = FakeCompositor::focusing(OPENED_WINDOW);
+    assert_eq!(compositor.actions(), [focused.as_str()], "the window it shows takes focus; a button moves none");
     assert!(!ran(&third), "the app took the click, so it isn't started");
 
     let gone = bus.connect();

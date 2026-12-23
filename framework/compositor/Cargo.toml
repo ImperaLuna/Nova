@@ -11,7 +11,7 @@
 
 [package]
 name = "nova-compositor"
-description = "The compositor's outputs, workspaces, focused window and keyboard layout, the same on niri and Hyprland, and its workspace actions"
+description = "The compositor's outputs, workspaces, focused window and keyboard layout, and its workspace actions"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

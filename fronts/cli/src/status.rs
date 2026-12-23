@@ -76,7 +76,7 @@ fn describe(status: &Status) -> String {
 
 fn describe_desktop(desktop: Option<&Desktop>) -> String {
     let Some(desktop) = desktop else {
-        return row("compositor", "none followed (Nova knows niri and Hyprland)");
+        return row("compositor", "none followed (Nova knows Hyprland)");
     };
     let mut compositor = desktop.compositor.clone();
     if let Some(layout) = &desktop.keyboard_layout {
@@ -165,10 +165,9 @@ mod tests {
             fullscreen: false,
             special: false,
             shown_elsewhere: false,
-            active_window: None,
         };
         let desktop = Desktop {
-            compositor: "niri".into(),
+            compositor: "Hyprland".into(),
             capabilities: vec![],
             outputs: vec![
                 Output {
@@ -193,7 +192,7 @@ mod tests {
         };
         assert_eq!(
             describe_desktop(Some(&desktop)),
-            "compositor niri, keyboard English (US)\n\
+            "compositor Hyprland, keyboard English (US)\n\
              workspaces DP-1 (focused): 1 (empty), web (shown), 3 (urgent)\n\
              \x20          HDMI-A-1: 1 (shown)\n\
              window     foot: ~/Projects\n"
@@ -203,7 +202,7 @@ mod tests {
     #[test]
     fn window_titles_cant_send_terminal_escapes() {
         let desktop = Desktop {
-            compositor: "niri".into(),
+            compositor: "Hyprland".into(),
             capabilities: vec![],
             outputs: vec![],
             focused_window: Some(FocusedWindow {

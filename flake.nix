@@ -339,12 +339,12 @@
                   builtins.filter (manifest: manifest ? modes) (builtins.attrValues features.manifests)
                 );
                 # Nova Files installs through its own module, in the mode
-                # picked, as the picker on niri without losing niri's other
+                # picked, as the picker without losing Hyprland's other
                 # portal lines.
                 assert config.programs.nova-files.enable && config.programs.nova-files.mode == "full";
                 assert
-                  config.xdg.portal.config.niri ? "org.freedesktop.impl.portal.FileChooser"
-                  && config.xdg.portal.config.niri.default == "gnome;gtk";
+                  config.xdg.portal.config.hyprland ? "org.freedesktop.impl.portal.FileChooser"
+                  && config.xdg.portal.config.hyprland.default == "hyprland;gtk";
                 # Nova ships no compositor config.
                 assert
                   builtins.filter (pkgs.lib.hasPrefix "xdg/nova/") (builtins.attrNames config.environment.etc)
@@ -488,12 +488,6 @@
               done
               touch $out
             '';
-
-          # The blur rules for niri, against this niri.
-          niri-rules = pkgs.runCommand "nova-niri-rules" { nativeBuildInputs = [ pkgs.niri ]; } ''
-            niri validate -c ${./packaging/compositor/niri.kdl}
-            touch $out
-          '';
 
           nix-lint =
             pkgs.runCommand "nova-nix-lint"

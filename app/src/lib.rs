@@ -248,8 +248,7 @@ fn ui_settings(args: &Args, socket: &Path, path_var: &str) -> UiSettings {
 
 fn follow_compositor(hub: &Arc<Hub>, logger: &Arc<Logger>) -> Option<Arc<nova_compositor::Compositor>> {
     let Some(backend) = nova_compositor::detect(|name| std::env::var_os(name)) else {
-        logger
-            .warn(LOG_SOURCE, "neither NIRI_SOCKET nor HYPRLAND_INSTANCE_SIGNATURE is set, so no workspaces will show");
+        logger.warn(LOG_SOURCE, "HYPRLAND_INSTANCE_SIGNATURE isn't set, so no workspaces will show");
         return None;
     };
     Some(nova_compositor::Compositor::start(backend, Arc::clone(hub), Arc::clone(logger)))

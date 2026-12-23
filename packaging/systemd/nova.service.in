@@ -5,7 +5,7 @@
 # The Nix package fills in:
 #   @nova@  absolute path of the nova binary
 #
-# niri and Hyprland with uwsm start graphical-session.target, which starts
+# Hyprland with uwsm starts graphical-session.target, which starts
 # this unit. Plain Hyprland doesn't: `nova`, run when Hyprland starts, hands
 # the session's environment to systemd and starts it. No Requisite= on the
 # target for that reason.
