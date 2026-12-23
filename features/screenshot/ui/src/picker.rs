@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const NAMESPACE: &str = "nova-capture";
+const EDGES: Anchor = Anchor::TOP.union(Anchor::LEFT);
 const RESTING: Pixels = px(1.0);
 
 struct Shows {
@@ -73,7 +74,7 @@ impl PickerWindow {
     pub fn open(screen: &Screen, capture: WeakEntity<Capture>, cx: &mut App) -> Option<WindowHandle<Self>> {
         let mut shell = ShellWindow::new(screen.id, size(RESTING, RESTING));
         shell.layer = Layer::Overlay;
-        shell.anchor = Anchor::TOP | Anchor::LEFT;
+        shell.anchor = EDGES;
         shell.namespace = NAMESPACE;
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
@@ -130,6 +131,7 @@ impl PickerWindow {
                 window.set_input_region(Some(&[]));
                 window.set_keyboard_interactivity(KeyboardInteractivity::None);
                 set_blur_region(window, &[]);
+                Stage::hide_screen(&self.screen, false, window, cx);
                 self.sent = None;
             }
             return;
@@ -137,6 +139,7 @@ impl PickerWindow {
         let own = if shows.video { 1.0 } else { 0.0 };
         if !self.shown {
             self.shown = true;
+            Stage::hide_screen(&self.screen, true, window, cx);
             window.resize(self.screen.size);
             window.set_input_region(None);
             window.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
@@ -327,7 +330,8 @@ impl Render for PickerWindow {
             mic_audio: shows.mic_audio,
             busy: shows.busy || selected.recorded.is_some(),
         };
-        root.child(toolbar(&layout, &look, Self::ask(cx.weak_entity()), cx)).into_any_element()
+        let behind = Stage::behind(&self.screen, EDGES, window, cx);
+        root.child(toolbar(&layout, &look, behind, Self::ask(cx.weak_entity()), cx)).into_any_element()
     }
 }
 

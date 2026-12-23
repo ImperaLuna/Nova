@@ -129,7 +129,7 @@ fn tinted(radius: Pixels, shadow: Hsla, tint: Hsla, behind: Backdrop, opacity: f
         move |bounds, (), window, _| {
             let rows = shadow_rows(bounds, radius, shadow, window.scale_factor());
             let all = tinted_params(rows, tint, opacity, &behind, bounds);
-            if window.paint_shader_image(bounds, GLASS_SHADER, all, &behind.picture).is_err() {
+            if window.paint_shader_image(bounds, GLASS_SHADER, all, behind.picture()).is_err() {
                 window.paint_shader(bounds, SHADOW_SHADER, params::rows(rows));
                 window.paint_quad(fill(bounds.inset(SHADOW_ROOM), tint).corner_radii(radius));
             }
@@ -147,7 +147,8 @@ fn tinted_params(
     bounds: Bounds<Pixels>,
 ) -> [f32; SHADER_PARAMS] {
     let Rgba { r, g, b, .. } = Rgba::from(tint);
-    params::rows([glass, fall, shadow, [r, g, b, opacity], behind.place(bounds), [behind.turned, 0.0, 0.0, 0.0]])
+    let [bar, below] = behind.past_bar();
+    params::rows([glass, fall, shadow, [r, g, b, opacity], behind.place(bounds), bar, below])
 }
 
 fn shadow_rows(bounds: Bounds<Pixels>, radius: Pixels, color: Hsla, scale: f32) -> [[f32; 4]; 3] {

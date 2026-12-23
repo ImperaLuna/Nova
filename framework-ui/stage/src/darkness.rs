@@ -16,6 +16,7 @@ pub(crate) struct Darkness {
     tint: Option<Tint>,
     before: Vec<u8>,
     after: Vec<u8>,
+    bar_rows: usize,
     turned: Eased,
     picture: Option<Arc<RenderImage>>,
     dropped: Vec<Arc<RenderImage>>,
@@ -28,6 +29,7 @@ impl Darkness {
             tint: None,
             before: Vec::new(),
             after: Vec::new(),
+            bar_rows: 0,
             turned: Eased::lasting(1.0, DURATION_GLASS, now),
             picture: None,
             dropped: Vec::new(),
@@ -37,12 +39,17 @@ impl Darkness {
     pub fn see(&mut self, sight: Sight, tint: Tint, now: Instant) -> bool {
         let after = needed(&sight, tint);
         self.tint = Some(tint);
+        self.bar_rows = sight.bar_rows;
         self.seen = Some(sight);
         self.turn_to(after, now)
     }
 
     pub fn rest(&mut self, now: Instant) -> bool {
         self.seen.take().is_some() && self.turn_to(vec![Tint::resting(); self.after.len()], now)
+    }
+
+    pub fn seen(&self) -> Option<&SmallCopy> {
+        self.seen.as_ref().map(|sight| &sight.copy)
     }
 
     fn turn_to(&mut self, after: Vec<u8>, now: Instant) -> bool {
@@ -86,7 +93,7 @@ impl Darkness {
         for picture in self.dropped.drain(..) {
             cx.drop_image(picture, Some(window));
         }
-        self.picture.clone().map(|picture| Backdrop::new(picture, self.turned.value(now), screen))
+        self.picture.clone().map(|picture| Backdrop::new(picture, self.turned.value(now), screen, self.bar_rows))
     }
 
     fn follow_theme(&mut self, tint: Tint) {

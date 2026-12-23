@@ -105,7 +105,7 @@ fn tint_params(
         FilletSide::Above => 0.0,
         FilletSide::Below => radius,
     };
-    params::rows([[0.0, middle_y, radius, behind.turned], params::color(tint), behind.place(bounds)])
+    params::rows([[0.0, middle_y, radius, behind.turned()], params::color(tint), behind.place(bounds)])
 }
 
 impl RenderOnce for Fillet {
@@ -122,7 +122,7 @@ impl RenderOnce for Fillet {
                 let curve = curve(side, bounds);
                 let tinted = behind.as_ref().is_some_and(|behind| {
                     let params = tint_params(side, bounds, tint, behind, window.scale_factor());
-                    window.paint_shader_image(bounds, TINT_SHADER, params, &behind.picture).is_ok()
+                    window.paint_shader_image(bounds, TINT_SHADER, params, behind.picture()).is_ok()
                 });
                 if !tinted {
                     fill(side, bounds, &curve, tint, window);

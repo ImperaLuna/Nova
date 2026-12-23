@@ -43,7 +43,7 @@ mod window;
 
 pub use app_icon::AppIcon;
 pub use area::TextArea;
-pub use backdrop::{Backdrop, darkness_picture};
+pub use backdrop::{Backdrop, DARKNESS_SHADER, darkness_picture};
 pub use card_title::CardTitle;
 pub use darkness::Tint;
 pub use device_battery::{DeviceBattery, LOW_PERCENT};

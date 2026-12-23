@@ -34,15 +34,16 @@ impl SmallCopy {
         &self.pixels
     }
 
-    pub fn paint_out(&mut self, spots: &[Spot]) {
-        let mut covered = vec![false; COLUMNS * ROWS];
-        for spot in spots {
-            for row in touched(spot.top, spot.bottom, ROWS) {
-                for column in touched(spot.left, spot.right, COLUMNS) {
-                    covered[row * COLUMNS + column] = true;
-                }
+    pub fn keep(&mut self, earlier: &Self, spots: &[Spot]) {
+        for (index, covered) in covered(spots).into_iter().enumerate() {
+            if covered {
+                self.pixels[index] = earlier.pixels[index];
             }
         }
+    }
+
+    pub fn paint_out(&mut self, spots: &[Spot]) {
+        let covered = covered(spots);
         for (row, covered) in covered.as_chunks::<COLUMNS>().0.iter().enumerate().rev() {
             self.paint_out_row(row, covered);
         }
@@ -70,6 +71,18 @@ impl SmallCopy {
             };
         }
     }
+}
+
+fn covered(spots: &[Spot]) -> Vec<bool> {
+    let mut covered = vec![false; COLUMNS * ROWS];
+    for spot in spots {
+        for row in touched(spot.top, spot.bottom, ROWS) {
+            for column in touched(spot.left, spot.right, COLUMNS) {
+                covered[row * COLUMNS + column] = true;
+            }
+        }
+    }
+    covered
 }
 
 fn touched(from: f32, to: f32, count: usize) -> Range<usize> {
@@ -147,6 +160,17 @@ mod tests {
         let before = copy.clone();
         copy.paint_out(&[Spot { left: 0.5, top: 0.5, right: 0.5, bottom: 0.6 }]);
         assert!(copy == before);
+    }
+
+    #[test]
+    fn under_a_pop_up_it_keeps_what_was_there_before_it_and_takes_the_rest() {
+        let earlier = SmallCopy::filled(|_, _| WHITE);
+        let mut copy = SmallCopy::filled(|column, row| if column >= 50 && row < 5 { PILL } else { DARK });
+        copy.keep(&earlier, &[columns(50..COLUMNS, 0..5)]);
+        assert_eq!(
+            [at(&copy, 50, 4), at(&copy, 63, 0), at(&copy, 49, 4), at(&copy, 50, 5)],
+            [WHITE, WHITE, DARK, DARK]
+        );
     }
 
     #[test]

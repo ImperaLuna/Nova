@@ -6,7 +6,11 @@
 // height, 0 to 1), `turned` how far the darkness has turned from one to the
 // other.
 
-fn darkness(p: vec2<f32>, size: vec2<f32>, place: vec4<f32>, turned: f32) -> f32 {
-    let both = image(place.xy + p / size * place.zw);
+fn darkness_at(spot: vec2<f32>, turned: f32) -> f32 {
+    let both = image(spot);
     return mix(both.r, both.g, turned);
+}
+
+fn darkness(p: vec2<f32>, size: vec2<f32>, place: vec4<f32>, turned: f32) -> f32 {
+    return darkness_at(place.xy + p / size * place.zw, turned);
 }

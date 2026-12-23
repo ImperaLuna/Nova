@@ -9,13 +9,14 @@ use gpui::{
     px, size,
 };
 use nova_look::tokens::{BAR_MARGIN, DIVIDER_WIDTH, FONT_SIZE_SMALL, GAP, PAD, SHADOW_ROOM};
-use nova_look::{LookStyled, Shape, ShellWindow, Theme, region, set_blur_region};
+use nova_look::{LookStyled, Shape, ShellWindow, Theme, region};
 use nova_stage::{FrameLog, Screen, Stage};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const NAMESPACE: &str = "nova-notifications";
+const EDGES: Anchor = Anchor::TOP.union(Anchor::RIGHT);
 const RESTING_HEIGHT: Pixels = px(1.0);
 
 pub struct PopupWindow {
@@ -45,7 +46,7 @@ impl PopupWindow {
     ) -> Option<WindowHandle<Self>> {
         let mut shell = ShellWindow::new(screen.id, size(window_width(), RESTING_HEIGHT));
         shell.layer = Layer::Overlay;
-        shell.anchor = Anchor::TOP | Anchor::RIGHT;
+        shell.anchor = EDGES;
         shell.namespace = NAMESPACE;
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
@@ -118,13 +119,13 @@ impl PopupWindow {
     }
 
     fn regions(&self) -> impl IntoElement {
-        let (shapes, sent) = (self.shapes.clone(), self.sent.clone());
+        let (shapes, sent, screen) = (self.shapes.clone(), self.sent.clone(), self.screen.clone());
         canvas(
             |_, _, _| {},
-            move |_, (), window, _| {
+            move |_, (), window, cx| {
                 let drawn = shapes.take();
                 if sent.borrow().as_ref() != Some(&drawn) {
-                    set_blur_region(window, &drawn);
+                    Stage::draw_glass(&screen, EDGES, &drawn, window, cx);
                     window.set_input_region(Some(&region(&drawn)));
                     sent.replace(Some(drawn));
                 }
@@ -193,11 +194,13 @@ impl Render for PopupWindow {
         self.keep_countdown(counting && !moving, cx);
 
         let wall = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs().cast_signed());
+        let behind = Stage::behind(&self.screen, EDGES, window, cx);
         let mut slot_top = top;
         let mut looks = Vec::new();
         for entry in &entries {
             let height = height_of(entry);
-            looks.push(Look { entry, presence: entry.presence.value(now), height, slot_top, now, wall });
+            let presence = entry.presence.value(now);
+            looks.push(Look { entry, presence, height, slot_top, now, wall, behind: behind.as_ref() });
             slot_top += (height + GAP) * entry.room.value(now);
         }
         looks.sort_by(|a, b| b.presence.total_cmp(&a.presence));

@@ -1,6 +1,7 @@
 mod aside;
 mod behind;
 mod copy_plan;
+mod covers;
 mod darkness;
 mod draw;
 mod frames;
@@ -8,6 +9,7 @@ mod geometry;
 mod item;
 mod kept;
 mod middle;
+mod overlaid;
 mod panel_window;
 mod registry;
 mod reveal;

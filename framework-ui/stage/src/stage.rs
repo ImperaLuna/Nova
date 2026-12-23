@@ -1,15 +1,19 @@
+use crate::covers::Covers;
 use crate::kept::Kept;
+use crate::overlaid::{self, Shades};
 use crate::registry;
 use crate::rules::{OpenPanels, PanelRules};
 use crate::scenes::Scenes;
-use crate::screens::Screens;
+use crate::screens::{Screen, Screens};
 use crate::slots::{HOST_SHELL_OVERLAYS, Slots};
 use crate::view::{self, Shared, StageView};
 use gpui::{
-    App, AppContext, Context, DisplayId, Entity, Global, Pixels, SharedString, Size, Subscription, WindowHandle,
+    App, AppContext, Bounds, Context, DisplayId, Entity, Global, Pixels, Point, SharedString, Size, Subscription,
+    Window, WindowHandle, layer_shell::Anchor,
 };
 use nova_daemon_info::Slot;
 use nova_desktop_info::Desktop;
+use nova_look::{Backdrop, Shape};
 use nova_screen_copy::{Copier, Problem, SmallCopy};
 use std::any::Any;
 use std::collections::HashMap;
@@ -91,6 +95,8 @@ struct StageState {
     screens: Entity<Screens>,
     scenes: Entity<Scenes>,
     copier: Option<Copier>,
+    shades: Entity<Shades>,
+    covers: Entity<Covers>,
     log_frames: bool,
     windows: Vec<(DisplayId, WindowHandle<StageView>)>,
     overlays: Kept<Box<dyn Any>>,
@@ -107,6 +113,7 @@ impl Stage {
         let slots = Slots::follow(options.extra_slots, cx);
         let panels = cx.new(|_| Panels::default());
         let scenes = cx.new(|_| Scenes::default());
+        let (shades, covers) = (cx.new(|_| Shades::default()), cx.new(|_| Covers::default()));
         let copier = Copier::start().inspect_err(|error| eprintln!("ERROR nova-ui: can't copy screens: {error}")).ok();
         let observers =
             vec![cx.observe(&screens, |_, cx| sync_windows(cx)), cx.observe(&slots, |_, cx| sync_overlays(cx))];
@@ -116,6 +123,8 @@ impl Stage {
             screens,
             scenes,
             copier,
+            shades,
+            covers,
             log_frames: options.log_frames,
             windows: Vec::new(),
             overlays: Kept::default(),
@@ -241,6 +250,19 @@ impl Stage {
         }
     }
 
+    pub fn behind(screen: &Screen, anchor: Anchor, window: &mut Window, cx: &mut App) -> Option<Backdrop> {
+        overlaid::behind(screen, anchor, window, cx)
+    }
+
+    pub fn draw_glass(screen: &Screen, anchor: Anchor, shapes: &[Shape], window: &Window, cx: &mut App) {
+        overlaid::draw_glass(screen, anchor, shapes, window, cx);
+    }
+
+    pub fn hide_screen(screen: &Screen, hidden: bool, window: &Window, cx: &mut App) {
+        let whole = Shape::new(Bounds { origin: Point::default(), size: screen.size }, Pixels::ZERO);
+        overlaid::cover(screen, if hidden { vec![whole] } else { Vec::new() }, window, cx);
+    }
+
     pub fn keep_awake(awake: bool, cx: &mut App) {
         change(cx, |panels| {
             let changed = panels.awake != awake;
@@ -271,6 +293,14 @@ impl Stage {
     }
 }
 
+pub(crate) fn shades(cx: &App) -> Option<Entity<Shades>> {
+    cx.try_global::<StageState>().map(|state| state.shades.clone())
+}
+
+pub(crate) fn covers(cx: &App) -> Option<Entity<Covers>> {
+    cx.try_global::<StageState>().map(|state| state.covers.clone())
+}
+
 pub(crate) fn copy_screen(output: &str, cx: &App) -> Option<impl Future<Output = Result<SmallCopy, Problem>> + use<>> {
     cx.try_global::<StageState>()?.copier.as_ref().map(|copier| copier.copy(output))
 }
@@ -296,6 +326,7 @@ fn sync_windows(cx: &mut App) {
         slots: state.slots.clone(),
         screens: state.screens.clone(),
         scenes: state.scenes.clone(),
+        covers: state.covers.clone(),
         log_frames: state.log_frames,
     };
     let screens = shared.screens.clone();
