@@ -283,11 +283,9 @@ fn launching_an_open_app_on_hyprland_focuses_its_window_where_it_is() {
     let clients: Value = serde_json::from_str(&clients).unwrap();
     let second = clients.as_array().unwrap().iter().find(|client| client["class"] == "nova-second").unwrap();
     let address = second["address"].as_str().unwrap();
-    assert_eq!(actions, [format!("dispatch focuswindow address:{address}")], "the window stays on its workspace");
+    let focused = format!(r#"dispatch hl.dsp.focus({{ window = "address:{address}" }})"#);
+    assert_eq!(actions, [focused], "the window stays on its workspace");
     assert!(ran, "asked for a new window, the app runs");
-
-    let (actions, _, _) = focus_the_recorded_window("launcher-focus-hyprland-lua", FakeCompositor::hyprland_lua);
-    assert_eq!(actions, [format!(r#"dispatch hl.dsp.focus({{ window = "address:{address}" }})"#)], "Lua config");
 }
 
 #[test]

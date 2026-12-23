@@ -63,35 +63,6 @@ impl FakeCompositor {
     }
 
     pub(super) fn hyprland(dir: &Path) -> (Self, Box<dyn nova_compositor::Backend>) {
-        Self::hyprland_on(
-            dir,
-            |dispatcher| {
-                if dispatcher.starts_with("hl.") { "Invalid dispatcher".into() } else { "ok".into() }
-            },
-        )
-    }
-
-    pub(super) fn hyprland_lua(dir: &Path) -> (Self, Box<dyn nova_compositor::Backend>) {
-        let recorded: Value = serde_json::from_str(&Self::recorded("hyprland-0.57", "dispatch.json")).unwrap();
-        Self::hyprland_on(dir, move |dispatcher| {
-            if let Some(answer) = recorded["dispatched"][dispatcher].as_str() {
-                return answer.to_owned();
-            }
-            let Some(built) = recorded["built"][dispatcher].as_str() else {
-                panic!("record {dispatcher:?} in hyprland-0.57/dispatch.json with scripts/record-hyprland-dispatch.py")
-            };
-            if built.trim() == "userdata" {
-                recorded["dispatched"]["hl.dsp.no_op()"].as_str().unwrap().to_owned()
-            } else {
-                built.to_owned()
-            }
-        })
-    }
-
-    fn hyprland_on(
-        dir: &Path,
-        dispatched: impl Fn(&str) -> String + Send + Sync + 'static,
-    ) -> (Self, Box<dyn nova_compositor::Backend>) {
         const INSTANCE: &str = "recorded";
         let fake = Self { requests: Arc::default(), windows: Arc::default() };
         let instance = dir.join("hypr").join(INSTANCE);
@@ -100,11 +71,12 @@ impl FakeCompositor {
         let last = format!("{:02}", steps.len() - 1);
         let events = Self::recorded("hyprland", "events.txt");
         Self::stream(&instance.join(".socket2.sock"), events);
+        let dispatchers: Value = serde_json::from_str(&Self::recorded("hyprland-0.57", "dispatch.json")).unwrap();
         fake.answer(&instance.join(".socket.sock"), move |request| {
             if let Some(query) = request.strip_prefix("j/") {
                 return Self::recorded("hyprland", &format!("{last}/{query}.json"));
             }
-            request.strip_prefix("dispatch ").map_or_else(|| "ok".into(), &dispatched)
+            request.strip_prefix("dispatch ").map_or_else(|| "ok".into(), |sent| Self::dispatched(&dispatchers, sent))
         });
         let runtime_dir = dir.to_owned();
         let backend = nova_compositor::detect(|name| match name {
@@ -116,6 +88,16 @@ impl FakeCompositor {
         (fake, backend)
     }
 
+    fn dispatched(recorded: &Value, dispatcher: &str) -> String {
+        let Some(built) = recorded["built"][dispatcher].as_str() else {
+            panic!("record {dispatcher:?} in hyprland-0.57/dispatch.json with scripts/record-hyprland-dispatch.py")
+        };
+        match built.trim() {
+            "userdata" => recorded["dispatched"]["hl.dsp.no_op()"].as_str().unwrap().to_owned(),
+            _ => built.to_owned(),
+        }
+    }
+
     pub(super) fn open_window(&self, id: u64, app_id: &str) {
         let window = json!({"id": id, "title": app_id, "app_id": app_id, "pid": 2000, "workspace_id": 2,
             "is_focused": false, "is_floating": false, "is_urgent": false});
@@ -123,16 +105,12 @@ impl FakeCompositor {
     }
 
     pub(super) fn actions(&self) -> Vec<String> {
-        let queries = [r#""EventStream""#, r#""Windows""#, r#""Outputs""#, nova_compositor::HYPRLAND_LUA_PROBE];
+        let queries = [r#""EventStream""#, r#""Windows""#, r#""Outputs""#];
         lock(&self.requests)
             .iter()
             .filter(|r| !r.starts_with("j/") && !queries.contains(&r.as_str()))
             .cloned()
             .collect()
-    }
-
-    pub(super) fn sent(&self, request: &str) -> usize {
-        lock(&self.requests).iter().filter(|r| *r == request).count()
     }
 }
 

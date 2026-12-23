@@ -8,7 +8,6 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
 pub const INSTANCE_VAR: &str = "HYPRLAND_INSTANCE_SIGNATURE";
@@ -40,7 +39,6 @@ const ACTIVE_WINDOW: &str = "j/activewindow";
 const DEVICES: &str = "j/devices";
 const GET_OPTION: &str = "j/getoption";
 
-pub const LUA_PROBE: &str = "dispatch hl.dsp.no_op()";
 const DISPATCHED: &str = "ok";
 
 pub fn socket_dir(runtime_dir: &Path, instance: &std::ffi::OsStr) -> PathBuf {
@@ -49,12 +47,11 @@ pub fn socket_dir(runtime_dir: &Path, instance: &std::ffi::OsStr) -> PathBuf {
 
 pub struct Hyprland {
     dir: PathBuf,
-    dialect: Mutex<Option<Dialect>>,
 }
 
 impl Hyprland {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir, dialect: Mutex::new(None) }
+        Self { dir }
     }
 
     fn request(&self, request: &str) -> Result<String, String> {
@@ -89,29 +86,12 @@ impl Hyprland {
         serde_json::from_str(&answer).map_err(|e| format!("Hyprland sent odd windows ({e})"))
     }
 
-    fn dialect(&self) -> Result<Dialect, String> {
-        let mut known = self.dialect.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(dialect) = *known {
-            return Ok(dialect);
-        }
-        let dialect = if self.request(LUA_PROBE)?.trim() == DISPATCHED { Dialect::Lua } else { Dialect::Hyprlang };
-        *known = Some(dialect);
-        Ok(dialect)
-    }
-
     fn dispatch(&self, action: &Action) -> Result<(), String> {
-        let dispatcher = action.dispatcher(self.dialect()?);
-        match self.request(&format!("dispatch {dispatcher}"))?.trim() {
+        match self.request(&format!("dispatch {}", action.dispatcher()))?.trim() {
             DISPATCHED => Ok(()),
             error => Err(format!("Hyprland: {error}")),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Dialect {
-    Hyprlang,
-    Lua,
 }
 
 #[derive(Debug)]
@@ -124,22 +104,13 @@ enum Action {
 }
 
 impl Action {
-    fn dispatcher(&self, dialect: Dialect) -> String {
-        match dialect {
-            Dialect::Hyprlang => match self {
-                Self::FocusWorkspace(workspace) => format!("workspace {workspace}"),
-                Self::ToggleSpecial(name) => format!("togglespecialworkspace {name}"),
-                Self::FocusMonitor(monitor) => format!("focusmonitor {monitor}"),
-                Self::FocusWindow(window) => format!("focuswindow {window}"),
-                Self::Exit => "exit".into(),
-            },
-            Dialect::Lua => match self {
-                Self::FocusWorkspace(workspace) => format!("hl.dsp.focus({{ workspace = {} }})", lua_string(workspace)),
-                Self::ToggleSpecial(name) => format!("hl.dsp.workspace.toggle_special({})", lua_string(name)),
-                Self::FocusMonitor(monitor) => format!("hl.dsp.focus({{ monitor = {} }})", lua_string(monitor)),
-                Self::FocusWindow(window) => format!("hl.dsp.focus({{ window = {} }})", lua_string(window)),
-                Self::Exit => "hl.dsp.exit()".into(),
-            },
+    fn dispatcher(&self) -> String {
+        match self {
+            Self::FocusWorkspace(workspace) => format!("hl.dsp.focus({{ workspace = {} }})", lua_string(workspace)),
+            Self::ToggleSpecial(name) => format!("hl.dsp.workspace.toggle_special({})", lua_string(name)),
+            Self::FocusMonitor(monitor) => format!("hl.dsp.focus({{ monitor = {} }})", lua_string(monitor)),
+            Self::FocusWindow(window) => format!("hl.dsp.focus({{ window = {} }})", lua_string(window)),
+            Self::Exit => "hl.dsp.exit()".into(),
         }
     }
 }
