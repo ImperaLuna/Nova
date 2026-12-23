@@ -67,10 +67,14 @@ impl MenuOnlyItem {
     fn secondary_activate(&self, _x: i32, _y: i32) {}
 }
 
+#[derive(Default, Clone)]
 pub struct LookItem {
     pub id: String,
-    pub status: String,
-    pub pixmap: (i32, i32, Vec<u8>),
+    pub status: Arc<std::sync::Mutex<String>>,
+    pub silent: Arc<std::sync::atomic::AtomicBool>,
+    pub icon_name: String,
+    pub icon_theme_path: String,
+    pub pixmaps: Vec<(i32, i32, Vec<u8>)>,
     pub secondary: Arc<std::sync::atomic::AtomicUsize>,
 }
 
@@ -87,18 +91,26 @@ impl LookItem {
     }
 
     #[zbus(property)]
-    fn status(&self) -> String {
-        self.status.clone()
+    async fn status(&self) -> String {
+        if self.silent.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        self.status.lock().unwrap().clone()
     }
 
     #[zbus(property)]
     fn icon_name(&self) -> String {
-        String::new()
+        self.icon_name.clone()
+    }
+
+    #[zbus(property)]
+    fn icon_theme_path(&self) -> String {
+        self.icon_theme_path.clone()
     }
 
     #[zbus(property)]
     fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        vec![self.pixmap.clone()]
+        self.pixmaps.clone()
     }
 
     #[zbus(property)]
@@ -119,6 +131,16 @@ impl LookItem {
 
     #[zbus(signal)]
     pub async fn new_status(emitter: &zbus::object_server::SignalEmitter<'_>, status: &str) -> zbus::Result<()>;
+}
+
+impl LookItem {
+    pub fn change_status(&self, connection: &Connection, path: &str, status: &str) {
+        *self.status.lock().unwrap() = status.into();
+        zbus::block_on(async {
+            let emitter = zbus::object_server::SignalEmitter::new(connection, path).unwrap();
+            Self::new_status(&emitter, status).await.unwrap();
+        });
+    }
 }
 
 pub struct MenuNode(pub i32, pub Vec<(&'static str, zbus::OwnedVariant)>, pub Vec<MenuNode>);

@@ -10,6 +10,8 @@ use std::sync::mpsc::Receiver;
 
 const WAIT: Duration = Duration::from_secs(4 * CALL_TIMEOUT.as_secs());
 
+static RED_DOT: std::sync::LazyLock<look::Pixmap> = std::sync::LazyLock::new(|| (1, 1, vec![255, 255, 0, 0]));
+
 struct Fixture {
     dir: TempDir,
     bus: TestBus,
@@ -416,11 +418,11 @@ fn an_item_s_picture_status_and_menu_are_read_for_the_gpui_ui() {
     zbus::block_on(app.object_server().at("/MenuBar", menu)).unwrap();
     let item = LookItem {
         id: "chrome_status_icon_1".into(),
-        status: "Active".into(),
-        pixmap: (1, 1, vec![255, 0, 0, 255]),
+        pixmaps: vec![RED_DOT.clone()],
         secondary: Arc::clone(&secondary),
+        ..LookItem::default()
     };
-    serve_item(&app, None, "/StatusNotifierItem", "/StatusNotifierItem", item);
+    serve_item(&app, None, "/StatusNotifierItem", "/StatusNotifierItem", item.clone());
     let address = format!("{}/StatusNotifierItem", app.unique_name().unwrap());
 
     let items = fixture.next_items();
@@ -429,11 +431,7 @@ fn an_item_s_picture_status_and_menu_are_read_for_the_gpui_ui() {
     assert_eq!(items[0]["has_menu"], true);
     assert!(items[0].get("attention").is_none());
 
-    zbus::block_on(async {
-        let iface = app.object_server().interface::<_, LookItem>("/StatusNotifierItem").await.unwrap();
-        iface.get_mut().await.status = "NeedsAttention".into();
-        LookItem::new_status(iface.signal_emitter(), "NeedsAttention").await.unwrap();
-    });
+    item.change_status(&app, "/StatusNotifierItem", "NeedsAttention");
     assert_eq!(fixture.next_items()[0]["attention"], true);
 
     let level = tray.menu_level(&address, 0).unwrap();
@@ -484,12 +482,7 @@ fn a_click_lands_in_a_menu_that_was_built_again_but_never_on_another_entry() {
     let menu =
         Menu { root: superwhisper_menu("English"), revision: 2, clicked: Arc::clone(&clicked), shown: Arc::default() };
     zbus::block_on(app.object_server().at("/MenuBar", menu)).unwrap();
-    let item = LookItem {
-        id: "superwhisper".into(),
-        status: "Active".into(),
-        pixmap: (1, 1, vec![255, 0, 0, 255]),
-        secondary: Arc::default(),
-    };
+    let item = LookItem { id: "superwhisper".into(), pixmaps: vec![RED_DOT.clone()], ..LookItem::default() };
     serve_item(&app, None, "/StatusNotifierItem", "/StatusNotifierItem", item);
     let address = format!("{}/StatusNotifierItem", app.unique_name().unwrap());
     fixture.next_items();
@@ -520,5 +513,115 @@ fn a_click_lands_in_a_menu_that_was_built_again_but_never_on_another_entry() {
         assert!(tray.run_menu_entry(&address, level, id, label).is_err(), "{label:?} can't be clicked in {level}");
     }
     assert_eq!(*clicked.lock().unwrap(), [41, 1000], "nothing else was clicked");
+    tray.stop();
+}
+
+#[test]
+fn a_passive_item_is_left_out_until_it_says_active() {
+    let fixture = Fixture::new("passive");
+    let apps = fixture.dir.join("share/applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    std::fs::write(apps.join("discord.desktop"), "[Desktop Entry]\nType=Application\nName=Discord\nExec=true\n")
+        .unwrap();
+    let apps = AppIndex::of(Some(&fixture.dir.join("share")), &fixture.logger);
+    wait_until(WAIT, "the index to find discord.desktop", || apps.find_app(&["discord".into()]).is_some());
+    fixture.run_in_unit("app-discord-375306.scope");
+    let tray = fixture.tray(Some(apps));
+
+    let app = fixture.connect();
+    let item = LookItem { id: "discord".into(), pixmaps: vec![RED_DOT.clone()], ..LookItem::default() };
+    *item.status.lock().unwrap() = "Passive".into();
+    serve_item(&app, None, DEFAULT_ITEM_PATH, DEFAULT_ITEM_PATH, item.clone());
+    assert_eq!(fixture.next_items(), json!([]), "passive from the start");
+    assert!(tray.has_app("discord.desktop"), "it still runs, in the tray");
+    assert_eq!(tray.activate_app("discord.desktop"), Ok(true), "the launcher can still show its window");
+
+    item.change_status(&app, DEFAULT_ITEM_PATH, "Active");
+    let items = fixture.next_items();
+    assert_eq!(items[0]["id"], "discord");
+    assert!(items[0]["icon"].is_string(), "{items}");
+    item.change_status(&app, DEFAULT_ITEM_PATH, "Passive");
+    assert_eq!(fixture.next_items(), json!([]));
+    item.change_status(&app, DEFAULT_ITEM_PATH, "NeedsAttention");
+    assert_eq!(fixture.next_items()[0]["attention"], true);
+    tray.stop();
+}
+
+#[test]
+fn an_icon_the_app_was_too_busy_to_tell_is_read_again() {
+    let fixture = Fixture::new("busy");
+    let tray = fixture.tray(None);
+    let app = fixture.connect();
+    let item = LookItem { id: "steam".into(), pixmaps: vec![RED_DOT.clone()], ..LookItem::default() };
+    item.silent.store(true, Ordering::SeqCst);
+    serve_item(&app, None, DEFAULT_ITEM_PATH, DEFAULT_ITEM_PATH, item.clone());
+    let items = fixture.next_items();
+    assert_eq!(items[0]["id"], "steam");
+    assert!(items[0].get("icon").is_none(), "not told yet: {items}");
+    item.silent.store(false, Ordering::SeqCst);
+    let items = fixture.next_items();
+    assert!(items[0]["icon"].is_string(), "read again with no change signalled: {items}");
+    tray.stop();
+}
+
+#[test]
+fn a_passive_item_too_busy_to_say_it_is_active_still_comes_back() {
+    let fixture = Fixture::new("busy-passive");
+    let tray = fixture.tray(None);
+    let app = fixture.connect();
+    let item = LookItem { id: "steam".into(), ..LookItem::default() };
+    *item.status.lock().unwrap() = "Passive".into();
+    serve_item(&app, None, DEFAULT_ITEM_PATH, DEFAULT_ITEM_PATH, item.clone());
+    assert_eq!(fixture.next_items(), json!([]));
+    item.silent.store(true, Ordering::SeqCst);
+    item.change_status(&app, DEFAULT_ITEM_PATH, "Active");
+    nova_test_support::settle(CALL_TIMEOUT / 2);
+    item.silent.store(false, Ordering::SeqCst);
+    assert_eq!(fixture.next_items()[0]["id"], "steam");
+    tray.stop();
+}
+
+#[test]
+fn an_xpm_in_the_item_s_own_folder_shows_when_there_is_nothing_else() {
+    let fixture = Fixture::new("xpm");
+    let own = fixture.dir.join("own/22x22");
+    std::fs::create_dir_all(&own).unwrap();
+    let xpm = own.join("old-app.xpm");
+    std::fs::write(&xpm, "/* XPM */").unwrap();
+    let tray = fixture.tray(None);
+    let only_xpm = LookItem {
+        id: "old-app".into(),
+        icon_name: "old-app".into(),
+        icon_theme_path: fixture.dir.join("own").to_string_lossy().into_owned(),
+        ..LookItem::default()
+    };
+    let with_pixels = LookItem { pixmaps: vec![RED_DOT.clone()], ..only_xpm.clone() };
+    let app = fixture.connect();
+    serve_item(&app, None, "/OnlyXpm", "/OnlyXpm", only_xpm);
+    assert_eq!(fixture.next_items()[0]["icon"], json!(xpm));
+    serve_item(&app, None, "/WithPixels", "/WithPixels", with_pixels);
+    let icon = PathBuf::from(fixture.next_items()[1]["icon"].as_str().unwrap());
+    assert!(icon.starts_with(fixture.dir.join("pictures")), "{icon:?}");
+    tray.stop();
+}
+
+#[test]
+fn only_pixels_that_fit_are_copied_from_an_app() {
+    let fixture = Fixture::new("huge");
+    let tray = fixture.tray(None);
+    let app = fixture.connect();
+    let huge = (512, 512, vec![255; 512 * 512 * 4]);
+    let lying = (2, 2, vec![255; 4]);
+    let pixmaps = vec![huge, lying, RED_DOT.clone()];
+    let item = LookItem { id: "steam".into(), pixmaps, ..LookItem::default() };
+    serve_item(&app, None, DEFAULT_ITEM_PATH, DEFAULT_ITEM_PATH, item);
+    assert!(fixture.next_items()[0]["icon"].is_string(), "the one that fits shows");
+
+    let owner = app.unique_name().unwrap().to_string();
+    let host = fixture.connect();
+    let LookAnswer::Props(props) = zbus::block_on(item_look(&host, &owner, DEFAULT_ITEM_PATH)) else {
+        panic!("the item tells its look");
+    };
+    assert_eq!(props.icon_pixmap, std::slice::from_ref(&*RED_DOT));
     tray.stop();
 }
