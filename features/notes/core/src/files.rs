@@ -82,29 +82,31 @@ pub(crate) fn save(note: &Note, folder: &Path) -> std::io::Result<SavedAs> {
     if placed.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }
-    let name = placed?;
-    state_file::sync_folder_of(&folder.join(&name))?;
-    Ok(SavedAs { folder: folder.to_owned(), name, stem, holds: fingerprint(&note.text), apart: false })
+    Ok(SavedAs { folder: folder.to_owned(), name: placed?, stem, holds: fingerprint(&note.text), apart: false })
+}
+
+pub(crate) fn left_behind(before: &SavedAs, now: &SavedAs) -> Option<PathBuf> {
+    let renamed = !before.apart && before.stem != now.stem && before.name != now.name;
+    before.path_in(&now.folder).filter(|path| renamed && look(path, &before.holds) == Found::Same)
+}
+
+pub(crate) fn remove(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
 }
 
 fn place(note: &Note, folder: &Path, stem: &str, temporary: &Path) -> std::io::Result<String> {
     let own = note.file.as_ref().filter(|file| !file.apart).and_then(|file| Some((file, file.path_in(folder)?)));
-    let unchanged = |file: &SavedAs, path: &Path| look(path, &file.holds) == Found::Same;
-    if let Some((file, path)) = &own
+    if let Some((file, path)) = own
         && (file.stem == stem || file.name == format!("{stem}{EXTENSION}"))
-        && unchanged(file, path)
+        && look(&path, &file.holds) == Found::Same
     {
         std::fs::rename(temporary, path)?;
         return Ok(file.name.clone());
     }
-    let name = place_new(temporary, folder, stem)?;
-    if let Some((file, path)) = &own
-        && file.stem != stem
-        && unchanged(file, path)
-    {
-        std::fs::remove_file(path)?;
-    }
-    Ok(name)
+    place_new(temporary, folder, stem)
 }
 
 fn place_new(temporary: &Path, folder: &Path, stem: &str) -> std::io::Result<String> {

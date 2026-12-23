@@ -24,9 +24,12 @@ impl Drop for Fixture {
     }
 }
 
-fn start(dir: &Path, hub: &Arc<Hub>) -> Arc<Notes> {
+fn sources(dir: &Path) -> Sources {
+    Sources::new(&dir.join("state"), &dir.join("share"), Some(dir.to_owned()))
+}
+
+fn start(dir: &Path, hub: &Arc<Hub>, sources: Sources) -> Arc<Notes> {
     let logger = Arc::new(Logger::open(&dir.join("logs"), LogLevel::Debug, false, Arc::clone(hub)).unwrap());
-    let sources = Sources::new(&dir.join("state"), &dir.join("share"), Some(dir.to_owned()));
     Notes::start(sources, Ok(dir.join("Documents/Notes")), Arc::clone(hub), logger)
 }
 
@@ -40,12 +43,28 @@ impl Fixture {
         let (client, ours) = UnixStream::pair().unwrap();
         let (queue, sent) = ClientQueue::new(&ours).unwrap();
         hub.subscribe(hub.register(queue), nova_notes_api::TOPIC);
-        Self { notes: start(&dir, &hub), dir, hub, sent, _client: client }
+        Self { notes: start(&dir, &hub, sources(&dir)), dir, hub, sent, _client: client }
     }
 
     fn restart(&mut self) {
+        self.restart_with(sources(&self.dir));
+    }
+
+    fn restart_with(&mut self, sources: Sources) {
         self.notes.stop();
-        self.notes = start(&self.dir, &self.hub);
+        self.notes = start(&self.dir, &self.hub, sources);
+    }
+
+    fn lock_store(&self, locked: bool) {
+        let mode = if locked { 0o500 } else { 0o700 };
+        std::fs::set_permissions(&self.notes.store.folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn names_in(&self, folder: &str) -> Vec<String> {
+        let entries = std::fs::read_dir(self.dir.join(folder)).unwrap();
+        let mut names: Vec<String> = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
     }
 
     fn shown(&self) -> nova_notes_api::Notes {
@@ -641,4 +660,90 @@ fn deleting_leaves_a_file_that_stopped_being_the_note_s() {
     fixture.notes.trash_deleted().unwrap();
     assert_eq!(std::fs::read(fixture.file("Today.txt")).unwrap(), b"\xff\xfe theirs");
     assert!(!fixture.soft_file(&id).exists());
+}
+
+#[test]
+fn a_soft_save_never_opens_the_saved_files() {
+    let mut fixture = Fixture::new("light-rescan");
+    for title in ["One", "Two"] {
+        let id = fixture.written(title, "text");
+        fixture.notes.save(&id).unwrap();
+    }
+    let typed = fixture.written("Typed", "text");
+    let restored = fixture.written("Restored", "text");
+    fixture.notes.stop();
+    let aside = fixture.dir.join("aside.json");
+    std::fs::rename(fixture.soft_file(&restored), &aside).unwrap();
+    fixture.restart();
+    let opened = nova_inotify::Inotify::new(libc::IN_OPEN).unwrap();
+    opened.watch(&fixture.dir.join("Documents/Notes")).unwrap();
+    fixture.write(&typed, "typed");
+    std::fs::rename(&aside, fixture.soft_file(&restored)).unwrap();
+    wait_until(FOLLOWS_WITHIN, "the store's rescan", || fixture.shown().notes.len() == 4);
+    let seen = opened.read_until(Some(std::time::Instant::now())).unwrap().unwrap();
+    assert_eq!(seen.found.into_iter().map(|change| change.path).collect::<Vec<_>>(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn an_edit_from_another_app_shows_once_typing_is_undone() {
+    let mut fixture = Fixture::new("follow-undone");
+    let id = fixture.written("Today", "first");
+    fixture.notes.save(&id).unwrap();
+    fixture.write(&id, "typed");
+    fixture.notes.stop();
+    fixture.put_file("Today.txt", "theirs");
+    fixture.restart();
+    assert_eq!(fixture.text(&id), "typed");
+    fixture.write(&id, "first");
+    wait_until(FOLLOWS_WITHIN, "the note to take the file's text", || fixture.text(&id) == "theirs");
+}
+
+#[test]
+fn a_rename_that_can_t_remove_the_old_file_still_owns_the_new_one() {
+    let mut fixture = Fixture::new("rename-stuck");
+    let id = fixture.written("Today", "text");
+    fixture.notes.save(&id).unwrap();
+    let refuse = |_: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
+    fixture.restart_with(Sources { remove: refuse, ..sources(&fixture.dir) });
+    fixture.notes.title(&id, "Monday").unwrap();
+    assert_eq!(fixture.notes.save(&id).unwrap_err(), "Cannot remove ~/Documents/Notes/Today.txt");
+    assert_eq!(fixture.note(&id).file.as_deref(), Some("Monday.txt"));
+    fixture.write(&id, "more");
+    fixture.notes.save(&id).unwrap();
+    assert_eq!(fixture.shown().problem, None);
+    assert_eq!(fixture.names_in("Documents/Notes"), ["Monday.txt", "Today.txt"]);
+    assert_eq!((fixture.file_text("Monday.txt"), fixture.file_text("Today.txt")), ("more".into(), "text".into()));
+}
+
+#[test]
+fn a_rename_the_store_can_t_record_makes_no_second_file() {
+    let fixture = Fixture::new("rename-unrecorded");
+    let id = fixture.written("Today", "text");
+    fixture.notes.save(&id).unwrap();
+    fixture.notes.title(&id, "Monday").unwrap();
+    fixture.lock_store(true);
+    assert_eq!(fixture.notes.save(&id).unwrap_err(), "Cannot write to ~/share/nova/notes");
+    fixture.lock_store(false);
+    fixture.notes.save(&id).unwrap();
+    assert_eq!(fixture.names_in("Documents/Notes"), ["Monday.txt"]);
+    assert_eq!((fixture.file_text("Monday.txt"), fixture.shown().problem), ("text".into(), None));
+}
+
+#[test]
+fn a_note_goes_to_the_trash_whole_or_not_at_all() {
+    let fixture = Fixture::new("trash-half");
+    let id = fixture.written("Today", "text");
+    fixture.notes.save(&id).unwrap();
+    fixture.notes.delete(&id).unwrap();
+    fixture.lock_store(true);
+    let refused = fixture.notes.trash_deleted();
+    fixture.lock_store(false);
+    assert_eq!(refused.unwrap_err(), "Cannot write to ~/share/Trash");
+    assert_eq!(fixture.file_text("Today.txt"), "text");
+    assert!(fixture.soft_file(&id).exists() && fixture.note(&id).saved);
+    assert_eq!((fixture.names_in("share/Trash/files"), fixture.names_in("share/Trash/info")), (vec![], vec![]));
+    fixture.notes.delete(&id).unwrap();
+    fixture.notes.trash_deleted().unwrap();
+    assert_eq!(fixture.names_in("share/Trash/files"), [format!("{id}.json"), "Today.txt".into()]);
+    assert_eq!(fixture.names_in("Documents/Notes"), Vec::<String>::new());
 }
