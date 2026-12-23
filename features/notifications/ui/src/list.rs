@@ -215,8 +215,11 @@ impl List {
                         list.expanded.insert(app.clone());
                     }
                     None => {
-                        model::open(&clicked, &output, cx);
-                        Stage::close(QUICK_SETTINGS, screen, cx);
+                        let (clicked, output) = (clicked.clone(), output.clone());
+                        Stage::release_keyboard(QUICK_SETTINGS, screen, cx, move |cx| {
+                            model::open(&clicked, &output, cx);
+                            Stage::close(QUICK_SETTINGS, screen, cx);
+                        });
                     }
                 }
                 cx.notify();
