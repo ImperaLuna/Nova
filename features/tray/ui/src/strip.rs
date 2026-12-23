@@ -146,8 +146,14 @@ impl Strip {
         let screen = self.screen.id;
         match button {
             MouseButton::Left if !app.opens_menu => {
-                Daemon::send(Command::ActivateTrayItem { address: app.address.clone() }, cx);
-                cx.defer(move |cx| Stage::close(TRAY, screen, cx));
+                let command = Command::ActivateTrayItem { address: app.address.clone() };
+                cx.defer(move |cx| {
+                    Stage::close(menu::MENU, screen, cx);
+                    Stage::release_keyboard(TRAY, screen, cx, move |cx| {
+                        Daemon::send(command, cx);
+                        Stage::close(TRAY, screen, cx);
+                    });
+                });
             }
             MouseButton::Left | MouseButton::Right => {
                 let middle = self.middles.borrow().get(&app.key).copied().unwrap_or_default();

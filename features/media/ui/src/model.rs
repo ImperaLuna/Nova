@@ -262,8 +262,11 @@ impl NowPlaying {
 }
 
 pub fn go_to(player: &str, screen: DisplayId, cx: &mut App) {
-    Daemon::send(Command::MediaFocus { player: player.to_owned() }, cx);
-    Stage::close(NAME, screen, cx);
+    let command = Command::MediaFocus { player: player.to_owned() };
+    Stage::release_keyboard(NAME, screen, cx, move |cx| {
+        Daemon::send(command, cx);
+        Stage::close(NAME, screen, cx);
+    });
 }
 
 fn half_bars() -> Vec<f32> {

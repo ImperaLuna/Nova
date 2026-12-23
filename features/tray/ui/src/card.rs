@@ -77,9 +77,14 @@ impl Card {
         }
         match button {
             MouseButton::Left if !app.opens_menu => {
-                Daemon::send(Command::ActivateTrayItem { address: app.address.clone() }, cx);
+                let command = Command::ActivateTrayItem { address: app.address.clone() };
                 let screen = self.screen.id;
-                cx.defer(move |cx| Stage::close(QUICK_SETTINGS, screen, cx));
+                cx.defer(move |cx| {
+                    Stage::release_keyboard(QUICK_SETTINGS, screen, cx, move |cx| {
+                        Daemon::send(command, cx);
+                        Stage::close(QUICK_SETTINGS, screen, cx);
+                    });
+                });
             }
             MouseButton::Left | MouseButton::Right => {
                 self.menu_at = self.middles.borrow().get(&app.key).copied().unwrap_or_default();
