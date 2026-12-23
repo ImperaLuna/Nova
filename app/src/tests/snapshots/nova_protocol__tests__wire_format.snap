@@ -39,7 +39,7 @@ expression: all
 {"v":2,"id":30,"cmd":"screenshot","args":{"mode":"region"}}
 {"v":2,"id":31,"cmd":"screenshot","args":{"mode":"screen"}}
 {"v":2,"event":"capture","data":{"frames":[{"output":"DP-1","path":"/run/user/1000/nova/capture/DP-1.ppm"}]}}
-{"v":2,"id":32,"cmd":"save_capture","args":{"output":"DP-1","rect":{"x":1460,"y":150,"width":960,"height":560}}}
+{"v":2,"id":32,"cmd":"save_capture","args":{"region":{"width":1500,"height":700,"frames":[{"output":"DP-1","x":-2500,"y":-150,"width":3200,"height":1800},{"output":"DP-2","x":700,"y":-150,"width":3840,"height":2160}]}}}
 {"v":2,"id":33,"cmd":"cancel_capture"}
 {"v":2,"event":"capture_ended"}
 {"v":2,"event":"screenshot_saved","data":{"id":1,"path":"/home/me/Pictures/Screenshots/Screenshot 2026-10-25 15-03-41.png","width":960,"height":560,"copied":true}}

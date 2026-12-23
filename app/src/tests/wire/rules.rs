@@ -71,8 +71,9 @@ fn unknown_argument_fields_are_rejected() {
     let limit = r#"{"window":"weekly","percent":5,"extra":1}"#;
     let line = format!(r#"{{"v":2,"cmd":"report_claude_usage","args":{{"limits":[{limit}]}}}}"#);
     assert!(nova_carrier::decode_request::<nova_ai_usage_api::Command>(&line).is_err());
-    let rect = r#"{"x":0,"y":0,"width":1,"height":1,"scale":2}"#;
-    let line = format!(r#"{{"v":2,"cmd":"save_capture","args":{{"output":"DP-1","rect":{rect}}}}}"#);
+    let frame = r#"{"output":"DP-1","x":0,"y":0,"width":1,"height":1,"scale":2}"#;
+    let region = format!(r#"{{"width":1,"height":1,"frames":[{frame}]}}"#);
+    let line = format!(r#"{{"v":2,"cmd":"save_capture","args":{{"region":{region}}}}}"#);
     assert!(nova_carrier::decode_request::<nova_screenshot_api::Command>(&line).is_err());
 }
 
