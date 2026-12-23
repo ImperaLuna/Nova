@@ -47,8 +47,9 @@ impl Fixture {
              trap 'echo finished >> \"$out\"; exit 0' INT\n\
              trap 'echo paused >> {dir}/signals' USR2\n\
              echo frames > \"$out\"\n\
-             while :; do sleep 0.02; done",
-            dir = dir.display()
+             {keep_running}",
+            dir = dir.display(),
+            keep_running = nova_test_support::until_the_tests_end()
         );
         nova_test_support::write_program(&bin, recorder, &script);
         let hub = Arc::new(Hub::default());
@@ -92,7 +93,26 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = self.recordings.stop();
+        let ended = nova_test_support::holds_within(WAIT, || lock(&self.recordings.state).active.is_none());
+        assert!(ended || std::thread::panicking(), "the recorder outlived its test");
     }
+}
+
+#[test]
+fn a_recording_is_finished_when_the_tests_run_with_sigint_ignored() {
+    use std::os::unix::process::CommandExt;
+    let mut again = Command::new(std::env::current_exe().unwrap());
+    again.args(["--exact", "tests::a_stopped_recording_is_finished_then_saved_under_its_name"]);
+    // SAFETY: the closure only calls signal, which is async-signal-safe.
+    unsafe {
+        again.pre_exec(|| {
+            libc::signal(libc::SIGINT, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    let output = child::output_within(again, 4 * WAIT).unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success() && said.contains("1 passed"), "{said}");
 }
 
 const REGION: LayoutRect = LayoutRect { x: 2560, y: -40, width: 960, height: 540 };
@@ -156,7 +176,8 @@ fn the_recording_outlives_the_thread_that_started_it() {
 
 #[test]
 fn a_recorder_that_ignores_the_stop_is_killed_at_the_finish_timeout() {
-    let fixture = Fixture::new("stubborn", GPU_SCREEN_RECORDER, "trap '' INT\nwhile :; do sleep 0.02; done");
+    let ignores_the_stop = format!("trap '' INT\n{}", nova_test_support::until_the_tests_end());
+    let fixture = Fixture::new("stubborn", GPU_SCREEN_RECORDER, &ignores_the_stop);
     fixture.start(None, RecordAudio::default()).unwrap();
     fixture.next_event();
     let stopped = Instant::now();
@@ -307,8 +328,9 @@ fn replaying(name: &str, on_stop: &str) -> String {
         "for arg; do [ \"$previous\" = -f ] && out=$arg; previous=$arg; done\n\
          cp '{}' \"$out\"\n\
          trap '{on_stop}' INT\n\
-         while :; do sleep 0.02; done",
-        recorded.display()
+         {}",
+        recorded.display(),
+        nova_test_support::until_the_tests_end()
     )
 }
 
