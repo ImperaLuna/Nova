@@ -12,7 +12,7 @@ use nova_carrier::log::LogLevel;
 use nova_inotify as inotify;
 use nova_log::Logger;
 use nova_modules::not_ready;
-use nova_process::child;
+use nova_process::child::{self, WhenNovadDies};
 use nova_wallpaper_api::Wallpapers;
 use serde::{Deserialize, Serialize};
 use source::{Kind, Source};
@@ -135,11 +135,14 @@ struct Drive<'a> {
 #[derive(Clone, Copy)]
 struct Program {
     name: &'static str,
+    when_novad_dies: WhenNovadDies,
     running: fn(&mut State) -> &mut Running,
 }
 
-const AWWW_DAEMON: Program = Program { name: DAEMON, running: |state| &mut state.daemon };
-const ENGINE: Program = Program { name: engine::PROGRAM, running: |state| &mut state.engine };
+const AWWW_DAEMON: Program =
+    Program { name: DAEMON, when_novad_dies: WhenNovadDies::Ask, running: |state| &mut state.daemon };
+const ENGINE: Program =
+    Program { name: engine::PROGRAM, when_novad_dies: WhenNovadDies::Kill, running: |state| &mut state.engine };
 
 pub struct Wallpaper {
     shared: Arc<Shared>,
@@ -185,9 +188,9 @@ struct Running {
 
 impl Running {
     fn end(&mut self) {
-        if let Some(pid) = self.pid {
+        if let Some(pid) = self.pid.filter(|_| !self.ending) {
             self.ending = true;
-            child::terminate(pid);
+            child::end(pid);
         }
     }
 }
@@ -491,7 +494,7 @@ impl Shared {
                 Err(e) => {
                     logger.warn(LOG_SOURCE, &format!("{DAEMON} didn't start answering: {e}"));
                     if let Some(pid) = lock(&self.state).daemon.pid {
-                        child::terminate(pid);
+                        child::end(pid);
                     }
                     return;
                 }
@@ -603,10 +606,10 @@ impl Shared {
         program: Program,
         logger: &Arc<Logger>,
     ) -> std::io::Result<()> {
-        let Program { name, running } = program;
+        let Program { name, when_novad_dies, running } = program;
         let shared = Arc::clone(self);
         let exit_logger = Arc::clone(logger);
-        let pid = child::watch(&mut command, move |gone| {
+        let pid = child::watch(&mut command, when_novad_dies, move |gone| {
             let mut state = lock(&shared.state);
             let program = running(&mut state);
             program.pid = None;

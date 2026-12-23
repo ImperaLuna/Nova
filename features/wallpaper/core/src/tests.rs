@@ -36,10 +36,11 @@ impl Fixture {
             &dir.join("bin"),
             engine::PROGRAM,
             &format!(
-                "echo $$ \"$*\" >> '{}'\nwhile [ $# -gt 0 ]; do\n\
+                "[ -e '{stubborn}' ] && trap '' TERM\necho $$ \"$*\" >> '{}'\nwhile [ $# -gt 0 ]; do\n\
                  [ \"$1\" = --screenshot ] && [ -e '{frame}' ] && cp '{frame}' \"$2\"\nshift\ndone\n\
                  exec sleep 30",
                 dir.join("engine").display(),
+                stubborn = dir.join("stubborn").display(),
                 frame = dir.join("frame.png").display(),
             ),
         );
@@ -463,6 +464,21 @@ fn the_engine_starts_again_after_a_crash_and_after_awww_does() {
     assert_ne!(second, third);
     wallpaper.stop();
     wait_until(WAIT, "stopping to end it", || !alive(third));
+}
+
+#[test]
+fn an_engine_that_ignores_sigterm_still_makes_way_for_the_next() {
+    let fixture = Fixture::new("engine-stubborn");
+    std::fs::write(fixture.dir.join("stubborn"), "").unwrap();
+    let wallpaper = fixture.start();
+    wallpaper.outputs(outputs(&["DP-1", "DP-2"]));
+    wallpaper.configure(true, true, &WallpaperConfig { path: Some(WORKSHOP_ID.into()), ..Default::default() });
+    let item = fixture.item();
+    fixture.engine_shows(1, &[("DP-1", &item), ("DP-2", &item)]);
+    wallpaper.set(&fixture.image("tide.png"), Some("DP-2")).unwrap();
+    let second = fixture.engine_shows(2, &[("DP-1", &item)]);
+    wallpaper.stop();
+    wait_until(WAIT, "stopping to end it", || !alive(second));
 }
 
 #[test]

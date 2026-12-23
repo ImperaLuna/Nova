@@ -9,14 +9,19 @@ use std::time::{Duration, Instant};
 
 const MAX_ERROR_BYTES: usize = 4096;
 pub const DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+pub const END_GRACE: Duration = Duration::from_secs(2);
 
 pub fn wait_within(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStatus>> {
     if let Some(status) = child.try_wait()? {
         return Ok(Some(status));
     }
-    let exited = pidfd(child)?;
+    exited_within(&pidfd(child.id())?, timeout)?;
+    child.try_wait()
+}
+
+fn exited_within(process: &OwnedFd, timeout: Duration) -> std::io::Result<bool> {
     let deadline = Instant::now() + timeout;
-    let mut poll = libc::pollfd { fd: exited.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    let mut poll = libc::pollfd { fd: process.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let millis = libc::c_int::try_from(left.as_micros().div_ceil(1000)).unwrap_or(libc::c_int::MAX);
@@ -30,13 +35,13 @@ pub fn wait_within(child: &mut Child, timeout: Duration) -> std::io::Result<Opti
             return Err(error);
         }
         if ready > 0 || left.is_zero() {
-            return child.try_wait();
+            return Ok(ready > 0);
         }
     }
 }
 
-fn pidfd(child: &Child) -> std::io::Result<OwnedFd> {
-    let pid = libc::pid_t::try_from(child.id()).map_err(std::io::Error::other)?;
+fn pidfd(pid: u32) -> std::io::Result<OwnedFd> {
+    let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
     // SAFETY: pidfd_open takes a pid and flags, and no pointers.
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
     if fd < 0 {
@@ -110,9 +115,28 @@ pub fn die_with_novad(command: &mut Command, signal: libc::c_int) {
     }
 }
 
-pub fn watch(command: &mut Command, exited: impl FnOnce(Exited) + Send + 'static) -> std::io::Result<u32> {
+#[derive(Clone, Copy)]
+pub enum WhenNovadDies {
+    Ask,
+    Kill,
+}
+
+impl WhenNovadDies {
+    fn signal(self) -> libc::c_int {
+        match self {
+            Self::Ask => libc::SIGTERM,
+            Self::Kill => libc::SIGKILL,
+        }
+    }
+}
+
+pub fn watch(
+    command: &mut Command,
+    when_novad_dies: WhenNovadDies,
+    exited: impl FnOnce(Exited) + Send + 'static,
+) -> std::io::Result<u32> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    die_with_novad(command, libc::SIGTERM);
+    die_with_novad(command, when_novad_dies.signal());
     let mut child = command.spawn()?;
     let pid = child.id();
     let errors = drain(child.stderr.take());
@@ -144,9 +168,27 @@ impl Exited {
     }
 }
 
-pub fn terminate(pid: u32) {
+pub fn end(pid: u32) {
+    let process = pidfd(pid);
     // SAFETY: kill only sends a signal.
     unsafe { libc::kill(pid.cast_signed(), libc::SIGTERM) };
+    let Ok(process) = process else {
+        return;
+    };
+    std::thread::spawn(move || {
+        if !exited_within(&process, END_GRACE).unwrap_or(false) {
+            // SAFETY: pidfd_send_signal only sends a signal, and takes a null siginfo.
+            unsafe {
+                libc::syscall(
+                    libc::SYS_pidfd_send_signal,
+                    process.as_raw_fd(),
+                    libc::SIGKILL,
+                    std::ptr::null::<libc::siginfo_t>(),
+                    0,
+                )
+            };
+        }
+    });
 }
 
 pub fn drain(stderr: Option<ChildStderr>) -> ErrorOutput {
@@ -249,6 +291,22 @@ mod tests {
         let started = Instant::now();
         assert!(wait_within(&mut child, timeout).unwrap().is_some_and(|status| status.success()));
         assert!(started.elapsed() < timeout / 2, "woken by the exit: {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_child_that_ignores_sigterm_is_killed_after_the_grace() {
+        use std::os::unix::process::ExitStatusExt;
+        let ended_by = |script: &str| {
+            let mut child = Command::new("sh").args(["-c", script]).stdout(Stdio::piped()).spawn().unwrap();
+            let mut ready = [0; 1];
+            child.stdout.take().unwrap().read_exact(&mut ready).unwrap();
+            end(child.id());
+            let status = wait_within(&mut child, 5 * END_GRACE).unwrap();
+            kill_and_reap(&mut child);
+            status.and_then(|status| status.signal())
+        };
+        assert_eq!(ended_by("echo; exec sleep 30"), Some(libc::SIGTERM));
+        assert_eq!(ended_by("trap '' TERM; echo; exec sleep 30"), Some(libc::SIGKILL));
     }
 
     #[test]
