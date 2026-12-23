@@ -320,11 +320,15 @@ struct DaemonProcess {
 
 impl DaemonProcess {
     fn start(name: &str) -> Self {
-        let dir = TempDir::new(name);
+        Self::start_in(TempDir::new(name), "", |command| command)
+    }
+
+    fn start_in(dir: TempDir, config: &str, set_up: impl FnOnce(&mut Command) -> &mut Command) -> Self {
         let notes = dir.join("notes").display().to_string();
-        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n")).unwrap();
+        std::fs::write(dir.join("config.toml"), format!("[notes]\nfolder = {notes:?}\n{config}")).unwrap();
         let features = Path::new(env!("CARGO_MANIFEST_DIR")).join("../features");
-        let child = Command::new(env!("CARGO_BIN_EXE_nova"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nova"));
+        command
             .arg("daemon")
             .arg("--no-ui")
             .arg("--socket")
@@ -346,9 +350,8 @@ impl DaemonProcess {
             .arg("--claude-credentials")
             .arg(dir.join("claude/.credentials.json"))
             .arg("--claude-desktop-config")
-            .arg(dir.join("claude-desktop/config.json"))
-            .spawn()
-            .unwrap();
+            .arg(dir.join("claude-desktop/config.json"));
+        let child = set_up(&mut command).spawn().unwrap();
         Self { dir, child }
     }
 
@@ -454,4 +457,37 @@ fn claude_statusline_stays_quiet_without_novad() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
+}
+
+fn alive(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
+}
+
+#[test]
+fn no_wallpaper_engine_outlives_novad() {
+    let dir = TempDir::new("engine-outlives");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let (video, started) = (dir.join("rain.webm"), dir.join("engine"));
+    std::fs::write(&video, "frames").unwrap();
+    std::fs::write(dir.join("features.toml"), "enabled = [\"wallpaper-engine\"]\ndisabled = [\"wallpaper\"]\n")
+        .unwrap();
+    let ignores_sigterm = format!("trap '' TERM\necho $$ > '{}'\nexec sleep 60", started.display());
+    nova_test_support::write_program(&bin, "linux-wallpaperengine", &ignores_sigterm);
+    let config = format!("[wallpaper.outputs]\nDP-1 = {:?}\n", video.display().to_string());
+    let mut daemon = DaemonProcess::start_in(dir, &config, |command| {
+        command
+            .env("PATH", nova_test_support::fake_path(&bin, &["sleep"]))
+            .env_remove("NIRI_SOCKET")
+            .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
+            .env_remove("WAYLAND_DISPLAY")
+    });
+    const WAIT: Duration = Duration::from_secs(10);
+    let engine: u32 = nova_test_support::eventually(WAIT, "the engine to start", || {
+        std::fs::read_to_string(&started).ok()?.trim().parse().ok()
+    });
+    // SAFETY: kill only sends a signal.
+    unsafe { libc::kill(daemon.child.id().cast_signed(), libc::SIGTERM) };
+    daemon.child.wait().unwrap();
+    nova_test_support::wait_until(WAIT, "the engine to go with novad", || !alive(engine));
 }
