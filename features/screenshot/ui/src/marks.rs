@@ -27,7 +27,7 @@ impl MarksWindow {
         shell.anchor = Anchor::TOP | Anchor::LEFT;
         shell.namespace = NAMESPACE;
         let screen = screen.clone();
-        let opened = cx.open_window(shell.options(), move |window, cx| {
+        let opened = cx.open_window_sync(shell.options(), move |window, cx| {
             window.set_input_region(Some(&[]));
             set_blur_region(window, &[]);
             cx.new(|cx: &mut Context<Self>| {

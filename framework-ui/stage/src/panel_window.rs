@@ -71,7 +71,7 @@ pub(crate) fn open(
     shell.namespace = PANEL_NAMESPACE;
     let frames = log_frames.then(|| FrameLog::new(format!("{}/panels", screen.name), screen.refresh, Instant::now()));
     beside.set(px(0.0));
-    let opened = cx.open_window(shell.options(), move |_, cx| {
+    let opened = cx.open_window_sync(shell.options(), move |_, cx| {
         cx.new(|cx| PanelWindow {
             stage,
             panels,

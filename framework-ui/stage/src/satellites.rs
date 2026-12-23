@@ -43,7 +43,7 @@ pub(crate) fn open_catcher(
     shell.namespace = CATCHER_NAMESPACE;
     let size = screen.size;
     opened(
-        cx.open_window(shell.options(), move |_, cx| cx.new(|_| Catcher { screen: size, stage_height, beside })),
+        cx.open_window_sync(shell.options(), move |_, cx| cx.new(|_| Catcher { screen: size, stage_height, beside })),
         "click catcher",
     )
 }
@@ -66,7 +66,7 @@ pub(crate) fn open_bar_room(screen: &Screen, kept: bool, cx: &mut App) -> Option
     let mut shell = ShellWindow::new(screen.id, size(screen.size.width, BAR_ROOM_HEIGHT));
     shell.exclusive_zone = kept_room(kept);
     shell.namespace = BAR_ROOM_NAMESPACE;
-    opened(cx.open_window(shell.options(), |_, cx| cx.new(|_| BarRoom)), "bar's room")
+    opened(cx.open_window_sync(shell.options(), |_, cx| cx.new(|_| BarRoom)), "bar's room")
 }
 
 pub(crate) fn keep_bar_room(room: AnyWindowHandle, kept: bool, cx: &mut App) {

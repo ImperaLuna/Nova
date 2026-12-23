@@ -184,7 +184,7 @@ pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<Win
         panel_window::Shared { stage: WeakEntity::new_invalid(), panels: off_strip.clone(), beside: beside.clone() };
     let panel_window = panel_window::open(screen, shared_beside, log_frames, cx);
     let (screen, panels, slots, screens) = (screen.clone(), panels.clone(), slots.clone(), screens.clone());
-    let opened = cx.open_window(shell.options(), move |window, cx| {
+    let opened = cx.open_window_sync(shell.options(), move |window, cx| {
         cx.new(|cx| {
             let now = Instant::now();
             let observers = vec![

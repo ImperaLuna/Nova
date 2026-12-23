@@ -83,7 +83,7 @@ impl PickerWindow {
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
             .then(|| FrameLog::new(format!("{}/screenshot-picker", screen.name), screen.refresh, Instant::now()));
-        let opened = cx.open_window(shell.options(), move |window, cx| {
+        let opened = cx.open_window_sync(shell.options(), move |window, cx| {
             window.set_input_region(Some(&[]));
             cx.new(|cx: &mut Context<Self>| {
                 let followed = capture.upgrade().map(|capture| cx.observe(&capture, |_, _, cx| cx.notify()));

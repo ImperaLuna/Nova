@@ -50,7 +50,7 @@ impl PopupWindow {
         let screen = screen.clone();
         let frames = Stage::logs_frames(cx)
             .then(|| FrameLog::new(format!("{}/notifications", screen.name), screen.refresh, Instant::now()));
-        let opened = cx.open_window(shell.options(), move |_, cx| {
+        let opened = cx.open_window_sync(shell.options(), move |_, cx| {
             cx.new(|cx: &mut Context<Self>| {
                 let followed = popups.upgrade().map(|popups| cx.observe(&popups, Self::follow));
                 let shows = popups.upgrade().is_some_and(|popups| popups.read(cx).shows_on(screen.id));
