@@ -1,9 +1,15 @@
-use crate::Theme;
+use crate::backdrop::Backdrop;
 use crate::shape::Shape;
 use crate::spinner::arc;
 use crate::tokens::GLASS_EDGE_WIDTH;
-use gpui::{App, Bounds, IntoElement, PathBuilder, Pixels, Point, RenderOnce, Styled, Window, canvas, point, px, size};
+use crate::{Theme, params};
+use gpui::{
+    App, Bounds, Hsla, IntoElement, PathBuilder, Pixels, Point, RenderOnce, SHADER_PARAMS, Styled, Window, canvas,
+    point, px, size,
+};
 use std::f32::consts::FRAC_PI_2;
+
+const TINT_SHADER: &str = concat!(include_str!("darkness.wgsl"), include_str!("fillet_tint.wgsl"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilletSide {
@@ -11,14 +17,20 @@ pub enum FilletSide {
     Below,
 }
 
-#[derive(Debug, Clone, Copy, IntoElement)]
+#[derive(Clone, IntoElement)]
 pub struct Fillet {
     side: FilletSide,
+    behind: Option<Backdrop>,
 }
 
 impl Fillet {
     pub fn new(side: FilletSide) -> Self {
-        Self { side }
+        Self { side, behind: None }
+    }
+
+    pub fn over(mut self, behind: Option<Backdrop>) -> Self {
+        self.behind = behind;
+        self
     }
 
     pub fn shapes(side: FilletSide, bounds: Bounds<Pixels>) -> Vec<Shape> {
@@ -69,11 +81,38 @@ fn curve(side: FilletSide, bounds: Bounds<Pixels>) -> Vec<Point<Pixels>> {
     }
 }
 
+fn fill(side: FilletSide, bounds: Bounds<Pixels>, curve: &[Point<Pixels>], tint: Hsla, window: &mut Window) {
+    let corner = match side {
+        FilletSide::Above => [point(bounds.left(), bounds.bottom()), bounds.bottom_right()],
+        FilletSide::Below => [bounds.origin, bounds.top_right()],
+    };
+    let mut fill = PathBuilder::fill();
+    fill.add_polygon(&[&corner[..], curve].concat(), true);
+    if let Ok(path) = fill.build() {
+        window.paint_path(path, tint);
+    }
+}
+
+fn tint_params(
+    side: FilletSide,
+    bounds: Bounds<Pixels>,
+    tint: Hsla,
+    behind: &Backdrop,
+    scale: f32,
+) -> [f32; SHADER_PARAMS] {
+    let radius = f32::from(bounds.size.width) * scale;
+    let middle_y = match side {
+        FilletSide::Above => 0.0,
+        FilletSide::Below => radius,
+    };
+    params::rows([[0.0, middle_y, radius, behind.turned], params::color(tint), behind.place(bounds)])
+}
+
 impl RenderOnce for Fillet {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let (tint, outline) = (theme.glass(), theme.glass_outline());
-        let side = self.side;
+        let Self { side, behind } = self;
         canvas(
             |_, _, _| {},
             move |bounds: Bounds<Pixels>, (), window, _| {
@@ -81,14 +120,12 @@ impl RenderOnce for Fillet {
                     return;
                 }
                 let curve = curve(side, bounds);
-                let corner = match side {
-                    FilletSide::Above => [point(bounds.left(), bounds.bottom()), bounds.bottom_right()],
-                    FilletSide::Below => [bounds.origin, bounds.top_right()],
-                };
-                let mut fill = PathBuilder::fill();
-                fill.add_polygon(&[&corner[..], &curve[..]].concat(), true);
-                if let Ok(path) = fill.build() {
-                    window.paint_path(path, tint);
+                let tinted = behind.as_ref().is_some_and(|behind| {
+                    let params = tint_params(side, bounds, tint, behind, window.scale_factor());
+                    window.paint_shader_image(bounds, TINT_SHADER, params, &behind.picture).is_ok()
+                });
+                if !tinted {
+                    fill(side, bounds, &curve, tint, window);
                 }
                 let mut line = PathBuilder::stroke(GLASS_EDGE_WIDTH);
                 line.add_polygon(&curve, false);

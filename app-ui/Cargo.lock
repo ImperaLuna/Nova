@@ -3500,6 +3500,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nova-screen-copy"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "futures",
+ "rustix",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "nova-screenshot-api"
 version = "0.1.0"
 dependencies = [
@@ -3548,7 +3560,9 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "nova-daemon-info",
+ "nova-desktop-info",
  "nova-look",
+ "nova-screen-copy",
  "nova-ui-client",
 ]
 

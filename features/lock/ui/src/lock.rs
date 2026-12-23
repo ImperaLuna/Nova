@@ -292,6 +292,7 @@ impl LockScreen {
         eprintln!("INFO nova-ui: session unlocked");
         self.report_unlocked(cx);
         self.let_go(cx);
+        cx.defer(Stage::look_behind);
     }
 
     fn sync_windows(&mut self, cx: &mut Context<Self>) {

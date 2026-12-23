@@ -112,6 +112,7 @@ fn follow_novad(cx: &mut App) -> [Subscription; 3] {
     let fullscreen =
         Daemon::on_event(nova_desktop_info::TOPIC, cx, |nova_desktop_info::Event::Compositor(desktop), cx| {
             Stage::set_fullscreen(fullscreen_outputs(&desktop), cx);
+            Stage::follow_desktop(&desktop, cx);
         });
     [theme, toggle, fullscreen]
 }

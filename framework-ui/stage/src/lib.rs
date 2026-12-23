@@ -1,4 +1,7 @@
 mod aside;
+mod behind;
+mod copy_plan;
+mod darkness;
 mod draw;
 mod frames;
 mod geometry;
@@ -10,6 +13,7 @@ mod registry;
 mod reveal;
 mod rules;
 mod satellites;
+mod scenes;
 mod screens;
 mod slots;
 mod stage;

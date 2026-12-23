@@ -1,4 +1,5 @@
 use crate::aside::Aside;
+use crate::behind::Behind;
 use crate::frames::FrameLog;
 use crate::geometry::{Align, stage_height};
 use crate::item::{Panel, Pill, Placement, Shown};
@@ -7,6 +8,7 @@ use crate::panel_window::{self, Hold, PanelWindow, Told};
 use crate::registry;
 use crate::reveal::Reveal;
 use crate::satellites;
+use crate::scenes::Scenes;
 use crate::screens::{Screen, Screens};
 use crate::slots::{HOST_BAR_CENTER, HOST_BAR_LEFT, HOST_BAR_RIGHT, HOST_STAGE_PANELS, Slots};
 use crate::stage::Panels;
@@ -157,6 +159,7 @@ pub(crate) struct StageView {
     bar_room: Option<AnyWindowHandle>,
     pub aside: Aside,
     aside_wake: Option<Task<()>>,
+    pub behind: Behind,
     room_kept: bool,
     awake: bool,
     _observers: Vec<Subscription>,
@@ -164,39 +167,51 @@ pub(crate) struct StageView {
 
 pub(crate) type Sent = Option<(Vec<Shape>, bool, bool, Pixels)>;
 
+#[derive(Clone)]
 pub(crate) struct Shared {
     pub panels: Entity<Panels>,
     pub slots: Entity<Slots>,
     pub screens: Entity<Screens>,
+    pub scenes: Entity<Scenes>,
     pub log_frames: bool,
 }
 
+fn observers(shared: &Shared, window: &mut Window, cx: &mut Context<StageView>) -> Vec<Subscription> {
+    let Shared { panels, slots, screens, scenes, .. } = shared;
+    vec![
+        cx.observe_in(slots, window, |stage: &mut StageView, _, window, cx| stage.sync_items(window, cx)),
+        cx.observe_in(panels, window, |stage: &mut StageView, _, window, cx| stage.follow_panels(window, cx)),
+        cx.observe_in(screens, window, StageView::follow_screen),
+        cx.observe_in(scenes, window, StageView::follow_scenes),
+        Shown::observe(cx, StageView::follow_shown),
+        cx.on_release(|stage: &mut StageView, cx| stage.leave(cx)),
+    ]
+}
+
 pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<WindowHandle<StageView>> {
-    let Shared { panels, slots, screens, log_frames } = shared;
-    let log_frames = *log_frames;
+    let log_frames = shared.log_frames;
     let height = stage_height([]);
     let mut shell = ShellWindow::new(screen.id, size(screen.size.width, height));
     shell.namespace = STAGE_NAMESPACE;
     let (off_strip, beside) = (OffStripPanels::default(), Rc::new(Cell::new(px(0.0))));
-    let shared_beside =
-        panel_window::Shared { stage: WeakEntity::new_invalid(), panels: off_strip.clone(), beside: beside.clone() };
+    let behind = Behind::new(Instant::now());
+    let shared_beside = panel_window::Shared {
+        stage: WeakEntity::new_invalid(),
+        panels: off_strip.clone(),
+        beside: beside.clone(),
+        darkness: behind.darkness.clone(),
+    };
     let panel_window = panel_window::open(screen, shared_beside, log_frames, cx);
-    let (screen, panels, slots, screens) = (screen.clone(), panels.clone(), slots.clone(), screens.clone());
+    let (screen, shared) = (screen.clone(), shared.clone());
     let opened = cx.open_window_sync(shell.options(), move |window, cx| {
         cx.new(|cx| {
             let now = Instant::now();
-            let observers = vec![
-                cx.observe_in(&slots, window, |stage: &mut StageView, _, window, cx| stage.sync_items(window, cx)),
-                cx.observe_in(&panels, window, |stage: &mut StageView, _, window, cx| stage.follow_panels(window, cx)),
-                cx.observe_in(&screens, window, StageView::follow_screen),
-                Shown::observe(cx, StageView::follow_shown),
-                cx.on_release(|stage: &mut StageView, cx| stage.leave(cx)),
-            ];
+            let observers = observers(&shared, window, cx);
             let frames = log_frames.then(|| FrameLog::new(screen.name.to_string(), screen.refresh, now));
             let mut stage = StageView {
                 screen,
-                panels,
-                slots,
+                panels: shared.panels,
+                slots: shared.slots,
                 rows: Default::default(),
                 standalone: Kept::default(),
                 shapes: Rc::default(),
@@ -218,11 +233,13 @@ pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<Win
                 bar_room: None,
                 aside: Aside::new(now),
                 aside_wake: None,
+                behind,
                 room_kept: true,
                 awake: false,
                 _observers: observers,
             };
             stage.sync_items(window, cx);
+            stage.follow_scenes(shared.scenes, window, cx);
             if stage.panels.read(cx).awake {
                 stage.awake = true;
                 window.set_idle_inhibit(true);
@@ -390,6 +407,7 @@ impl StageView {
             }
         }
         self.fit(window, cx, false);
+        self.look_behind_after_panels(window, cx);
         cx.notify();
     }
 
@@ -472,8 +490,9 @@ impl StageView {
             self.panel_window_due = true;
             let (screen, beside, frames) = (self.screen.clone(), self.beside.clone(), self.frames.is_some());
             let (stage, panels) = (cx.weak_entity(), self.off_strip.clone());
+            let darkness = self.behind.darkness.clone();
             cx.defer(move |cx| {
-                let shared = panel_window::Shared { stage: stage.clone(), panels, beside };
+                let shared = panel_window::Shared { stage: stage.clone(), panels, beside, darkness };
                 let opened = panel_window::open(&screen, shared, frames, cx);
                 let kept =
                     stage.update(cx, |stage, cx| stage.panel_window_opened(opened, &screen, cx)).unwrap_or(false);
@@ -533,6 +552,12 @@ impl StageView {
             let _ = catcher.update(cx, |_, window, _| window.refresh());
         }
         cx.notify();
+    }
+
+    pub fn redraw_panel_window(&self, cx: &mut App) {
+        if let Some(panels) = self.panel_window {
+            let _ = panels.update(cx, |_, _, cx| cx.notify());
+        }
     }
 
     fn fit(&mut self, window: &mut Window, cx: &mut App, may_shrink: bool) {
@@ -601,6 +626,7 @@ impl StageView {
         }
         self.keep_bar_room(cx);
         self.keep_panel_window(cx);
+        self.look_behind(window, cx);
         if self.frames.is_some() {
             self.frames = Some(FrameLog::new(self.screen.name.to_string(), self.screen.refresh, Instant::now()));
         }

@@ -30,6 +30,9 @@ tokens! {
     METER_OPACITY: ratio = 0.85;
 
     GLASS_OPACITY: ratio = 0.55;
+    GLASS_OPACITY_LEAST: ratio = 0.35;
+    GLASS_OPACITY_MOST: ratio = 0.90;
+    GLASS_CONTRAST: ratio = 7.0;
     GLASS_OUTLINE_OPACITY: ratio = 0.45;
     GLASS_INNER_LINE_OPACITY: ratio = 0.06;
     GLASS_HIGHLIGHT_OPACITY: ratio = 0.22;
@@ -142,6 +145,7 @@ tokens! {
     DURATION_FADE: ms = 140;
     DURATION_FILL: ms = 600;
     DURATION_COLOR: ms = 200;
+    DURATION_GLASS: ms = 150;
     DURATION_RESIZE: ms = 180;
     DURATION_PEEK_LINGER: ms = 400;
     DURATION_SPIN: ms = 1000;

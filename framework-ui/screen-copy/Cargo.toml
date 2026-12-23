@@ -1,0 +1,38 @@
+# nova-screen-copy
+#
+# A small copy of a screen, for the glass to tell how bright what is behind
+# it is. The compositor draws the screen into graphics memory, the graphics
+# card shrinks it there, and only a few hundred pixels come back. It runs on
+# a thread, a Wayland connection and a Vulkan device of its own: GPUI hands
+# out neither of its.
+#
+# Allowed outside crates:
+# - ash
+# - futures
+# - rustix
+# - wayland-client
+# - wayland-protocols
+# - wayland-protocols-wlr
+#
+# Allowed workspace crates: none
+
+[package]
+name = "nova-screen-copy"
+description = "A small copy of a screen for Nova's glass, shrunk on the graphics card and kept in memory only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+workspace = "../../app-ui"
+
+[dependencies]
+ash.workspace = true
+futures.workspace = true
+rustix.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
+
+[lints]
+workspace = true

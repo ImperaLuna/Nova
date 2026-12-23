@@ -128,6 +128,13 @@ log = "0.4"
 # Decoding frozen screens (grim's PPM), saved shots (PNG) and wallpapers at
 # the size they are drawn, with the formats GPUI already builds it with.
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "pnm", "webp"] }
+# The glass's small copy of the screen (framework-ui/screen-copy): its own
+# Vulkan device and Wayland connection, with the crates GPUI's already use.
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+rustix = { version = "1", features = ["event", "fs"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
@@ -149,6 +156,7 @@ writeable = "0.6"
 # The UI side's shared parts (framework-ui/).
 nova-locale = { path = "../framework-ui/locale" }
 nova-look = { path = "../framework-ui/look" }
+nova-screen-copy = { path = "../framework-ui/screen-copy" }
 nova-stage = { path = "../framework-ui/stage" }
 nova-ui-client = { path = "../framework-ui/client" }
 

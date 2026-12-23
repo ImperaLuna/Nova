@@ -162,6 +162,14 @@ sample`). Every ui crate draws with it:
   `tokens::SHADOW_ROOM` free around glass. Nothing clips there, the glass
   included: content that must be clipped to it goes in a child with
   `overflow_hidden`.
+- Glass that knows what is behind it picks its own darkness, the least that
+  keeps main text at 7:1: `Glass::over(backdrop, opacity)`, and
+  `Fillet::over`. The stage does this for pills and panels. `Darkness`
+  (`framework-ui/stage`) turns a copy of the screen, 64 by 36 pixels, into a
+  darkness for each spot. `nova-screen-copy` takes the copy on the graphics
+  card. `CopyPlan` says when: after the screen's windows or the focused
+  title changed, never at rest or while a panel is open. The copy stays in
+  memory and never reaches a log or a file.
 - A window draws at most 32 shader rectangles a frame (the fork's
   `paint_shader`): each glass with a shadow is one, each wallpaper card
   another.
