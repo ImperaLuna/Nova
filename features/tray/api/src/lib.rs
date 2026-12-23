@@ -89,8 +89,10 @@ pub struct TrayItem {
     pub id: String,
     /// The item's own `Title`, empty for Electron apps.
     pub title: String,
-    /// The installed app it belongs to, found from the process that owns
-    /// it, when there is one (and the `launcher` feature is on).
+    /// The installed app it belongs to, found from its own `Id`, the
+    /// process that owns it or its icon's name, when there is one (and the
+    /// `launcher` feature is on). An item started from a shell inside
+    /// another app never belongs to that app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<App>,
     /// It has no `Activate` (libayatana's items, like Spotify's): a click

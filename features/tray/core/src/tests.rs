@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_items::{Item, LookItem, Menu, MenuNode, MenuOnlyItem, register, serve_item};
+use crate::test_items::{FakeProcess, FakeUnit, Item, LookItem, Menu, MenuNode, MenuOnlyItem, register, serve_item};
 use nova_hub::{ClientQueue, Outgoing};
 use nova_session_bus::TestBus;
 use nova_test_support::{TempDir, eventually, wait_until};
@@ -40,6 +40,7 @@ impl Fixture {
             bus: Bus::Address(self.bus.address.clone()),
             state_file: self.dir.join("tray.json"),
             proc_root: self.dir.join("proc"),
+            cgroup_root: self.dir.join("cgroup"),
             icons: Arc::new(Icons::new(nova_icons::HICOLOR.into(), &[self.dir.join("share")], None)),
             pictures: self.dir.join("pictures"),
         };
@@ -59,6 +60,17 @@ impl Fixture {
         let process = self.dir.join("proc").join(std::process::id().to_string());
         std::fs::create_dir_all(&process).unwrap();
         std::fs::write(process.join("cgroup"), format!("0::/user.slice/app.slice/{unit}\n")).unwrap();
+    }
+
+    fn apps(&self, entries: &[(&str, &str)]) -> Arc<AppIndex> {
+        let folder = self.dir.join("share/applications");
+        std::fs::create_dir_all(&folder).unwrap();
+        for (id, keys) in entries {
+            std::fs::write(folder.join(id), format!("[Desktop Entry]\nType=Application\n{keys}\n")).unwrap();
+        }
+        let apps = AppIndex::of(Some(&self.dir.join("share")), &self.logger);
+        wait_until(WAIT, "the index to read the entries", || apps.read().scanned());
+        apps
     }
 }
 
@@ -122,6 +134,73 @@ fn an_electron_item_shows_with_its_app_and_goes_with_it() {
     assert_eq!(fixture.next_items(), json!([]));
     assert!(watcher_property::<Vec<String>>(&host, "RegisteredStatusNotifierItems").is_empty());
     tray.stop();
+    apps.forget();
+}
+
+#[test]
+fn an_item_started_from_a_terminal_is_not_the_terminal_s() {
+    let fixture = Fixture::new("from-a-terminal");
+    let apps = fixture.apps(&[
+        ("kitty.desktop", "Name=kitty\nExec=kitty\nCategories=System;TerminalEmulator;"),
+        ("nm-applet.desktop", "Name=NetworkManager Applet\nExec=nm-applet\nNoDisplay=true"),
+    ]);
+    let own = std::process::id();
+    let kitty = own + 1;
+    let shell = own + 2;
+    let scope = format!("app-kitty-{kitty}.scope");
+    let unit = FakeUnit { proc: &fixture.dir.join("proc"), cgroups: &fixture.dir.join("cgroup"), name: &scope };
+    unit.holds(&[
+        FakeProcess { pid: own, comm: "nm-applet", cmdline: "nm-applet", session: shell, started: 900 },
+        FakeProcess { pid: kitty, comm: "kitty", cmdline: "kitty", session: kitty, started: 100 },
+    ]);
+    let tray = fixture.tray(Some(Arc::clone(&apps)));
+
+    let _app = put_up(&fixture, None, DEFAULT_ITEM_PATH, DEFAULT_ITEM_PATH, "nm-applet");
+    let items = fixture.next_items();
+    assert_eq!(items[0]["id"], "nm-applet");
+    assert_eq!(items[0]["title"], "nm-applet title");
+    assert!(items[0].get("app").is_none(), "{items}");
+    assert!(!tray.has_app("kitty.desktop"), "opening the terminal doesn't click the applet");
+    tray.stop();
+    apps.forget();
+}
+
+#[test]
+fn apps_that_start_themselves_keep_their_names() {
+    let fixture = Fixture::new("own-names");
+    let apps = fixture.apps(&[
+        ("vesktop.desktop", "Name=Discord\nExec=vesktop %U\nStartupWMClass=Vesktop"),
+        ("ferdium.desktop", "Name=Ferdium\nExec=ferdium %U\nStartupWMClass=ferdium"),
+        ("ferdium-linear.desktop", "Name=Linear\nExec=/nix/store/gs3a/bin/ferdium-open-service 89d24d62"),
+        (
+            "com.superwhisper.Superwhisper.desktop",
+            "Name=Superwhisper\nExec=superwhisper settings --window\nStartupWMClass=com.superwhisper.Superwhisper",
+        ),
+        (
+            "superwhisper-url.desktop",
+            "Name=Superwhisper License Activation\nExec=superwhisper open-url\nNoDisplay=true",
+        ),
+    ]);
+    let electron = "/nix/store/d5f4/libexec/electron/electron --start-minimized /nix/store/7rh4/resources/app.asar";
+    let ferdium = "/nix/store/f0rh/opt/Ferdium/.ferdium-wrapped --ozone-platform-hint=auto --enable-wayland-ime=true";
+    let indicator = "/nix/store/2bka/share/superwhisper/app/bin/superwhisper-indicator";
+    let icon = "/run/user/1000/superwhisper-tray-6367-0/IconReady-ready-dark-1.svg";
+    let (proc, cgroups) = (fixture.dir.join("proc"), fixture.dir.join("cgroup"));
+    for (unit, (comm, cmdline), (id, icon_name), app) in [
+        ("app-vesktop-6072.scope", ("electron", electron), ("vesktop_status_icon_1", ""), "vesktop.desktop"),
+        ("app-ferdium-6059.scope", (".ferdium-wrappe", ferdium), ("ferdium", "ferdium-tray-15"), "ferdium.desktop"),
+        (
+            "superwhisper.service",
+            ("superwhisper-in", indicator),
+            ("superwhisper", icon),
+            "com.superwhisper.Superwhisper.desktop",
+        ),
+    ] {
+        let process = FakeProcess { pid: 6000, comm, cmdline, session: 6000, started: 1 };
+        FakeUnit { proc: &proc, cgroups: &cgroups, name: unit }.holds(&[process]);
+        let names = app::item_names(&app::Roots { proc: &proc, cgroups: &cgroups }, Some(6000), id, icon_name);
+        assert_eq!(apps.find_app(&names).map(|found| found.id).as_deref(), Some(app), "{names:?}");
+    }
     apps.forget();
 }
 

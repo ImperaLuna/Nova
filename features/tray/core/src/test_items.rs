@@ -1,7 +1,41 @@
 use crate::{WATCHER_NAME, WATCHER_PATH};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use zbus::{Connection, interface};
+
+pub struct FakeProcess<'a> {
+    pub pid: u32,
+    pub comm: &'a str,
+    pub cmdline: &'a str,
+    pub session: u32,
+    pub started: u64,
+}
+
+pub struct FakeUnit<'a> {
+    pub proc: &'a Path,
+    pub cgroups: &'a Path,
+    pub name: &'a str,
+}
+
+impl FakeUnit<'_> {
+    pub fn holds(&self, processes: &[FakeProcess]) {
+        let cgroup = format!("user.slice/app.slice/{}", self.name);
+        for FakeProcess { pid, comm, cmdline, session, started } in processes {
+            let dir = self.proc.join(pid.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
+            std::fs::write(dir.join("cmdline"), format!("{cmdline}\0")).unwrap();
+            std::fs::write(dir.join("cgroup"), format!("0::/{cgroup}\n")).unwrap();
+            let stat = format!("{pid} ({comm}) S 1 {pid} {session} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {started} 0 0\n");
+            std::fs::write(dir.join("stat"), stat).unwrap();
+        }
+        let folder = self.cgroups.join(cgroup);
+        std::fs::create_dir_all(&folder).unwrap();
+        let pids: String = processes.iter().map(|process| format!("{}\n", process.pid)).collect();
+        std::fs::write(folder.join("cgroup.procs"), pids).unwrap();
+    }
+}
 
 pub struct Item {
     pub id: String,
