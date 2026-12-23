@@ -136,7 +136,6 @@ struct Read {
     bridged: bool,
     menu_only: bool,
     look: look::Look,
-    menu_revision: Option<u32>,
 }
 
 impl Tray {
@@ -256,24 +255,16 @@ impl Tray {
 
     pub fn menu_level(&self, address: &str, id: i32) -> Result<TrayMenuLevel, String> {
         let (connection, owner, path) = self.reach_menu(address)?;
-        let level = zbus::block_on(menu::level(&connection, &owner, &path, id))
-            .map_err(|e| format!("{address}'s menu didn't answer: {e}"))?;
-        self.shared.saw_revision(&owner, &path, level.revision);
-        Ok(level)
+        zbus::block_on(menu::level(&connection, &owner, &path, id))
+            .map_err(|e| format!("{address}'s menu didn't answer: {e}"))
     }
 
-    pub fn run_menu_entry(&self, address: &str, id: i32, revision: u32) -> Result<(), String> {
+    pub fn run_menu_entry(&self, address: &str, level: i32, id: i32, label: &str) -> Result<(), String> {
         let (connection, owner, path) = self.reach_menu(address)?;
-        let newest = self.read_of(address, |read| read.menu_revision)?;
-        let changed = || Err(format!("{address}'s menu changed since it was read"));
-        if newest != Some(revision) {
-            return changed();
-        }
         zbus::block_on(async {
-            let now = menu::revision(&connection, &owner, &path).await?;
-            if now != revision {
-                self.shared.saw_revision(&owner, &path, now);
-                return Ok(changed());
+            let shown = menu::shown_level(&connection, &owner, &path, level).await?;
+            if !menu::can_click(&shown, id, label) {
+                return Ok(Err(format!("{address}'s menu no longer has {label:?} to click")));
             }
             menu::click(&connection, &owner, &path, id).await.map(Ok)
         })
@@ -466,7 +457,7 @@ impl Shared {
         if self.install(
             address,
             &owner,
-            Read { id, title, app_ids, bridged, menu_only, look: look::Look::default(), menu_revision: None },
+            Read { id, title, app_ids, bridged, menu_only, look: look::Look::default() },
             &props,
         ) {
             Box::pin(self.look_changed(connection, &owner, path)).await;
@@ -508,21 +499,8 @@ impl Shared {
         };
         let serial = item.serial;
         let Some(read) = item.read.as_mut() else { return };
-        let look = self.pictures().look(&props, serial, read.look.written.as_deref());
-        if look.menu_path != read.look.menu_path {
-            read.menu_revision = None;
-        }
-        read.look = look;
+        read.look = self.pictures().look(&props, serial, read.look.written.as_deref());
         self.publish(&mut state);
-    }
-
-    fn saw_revision(&self, sender: &str, path: &str, revision: u32) {
-        let mut state = lock(&self.state);
-        for item in state.items.iter_mut().filter(|item| item.owner == sender) {
-            if let Some(read) = item.read.as_mut().filter(|read| read.look.menu_path.as_deref() == Some(path)) {
-                read.menu_revision = Some(read.menu_revision.map_or(revision, |seen| seen.max(revision)));
-            }
-        }
     }
 
     fn mark_menu_only(&self, address: &str) {

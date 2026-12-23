@@ -38,7 +38,9 @@ pub fn answer(daemon: &Daemon, _caller: &Caller, command: &Command) -> Answer {
                 Err(e) => Outcome::Error(e),
             })
         }
-        Command::RunTrayMenuEntry { address, id, revision } => run_menu_entry(daemon, address, *id, *revision),
+        Command::RunTrayMenuEntry { address, level, id, label } => {
+            run_menu_entry(daemon, address, (*level, *id), label)
+        }
     }
 }
 
@@ -109,13 +111,13 @@ fn menu_picked(daemon: &Daemon, address: &str) -> Answer {
     Answer::Now(Outcome::Result(serde_json::Value::Null))
 }
 
-fn run_menu_entry(daemon: &Daemon, address: &str, id: i32, revision: u32) -> Answer {
+fn run_menu_entry(daemon: &Daemon, address: &str, (level, id): (i32, i32), label: &str) -> Answer {
     if let Answer::Now(Outcome::Error(e)) = menu_picked(daemon, address) {
         return Answer::Now(Outcome::Error(e));
     }
     let tray = daemon.module::<Tray>();
-    let address = address.to_owned();
-    Answer::later(move || done(tray.and_then(|tray| tray.run_menu_entry(&address, id, revision))))
+    let (address, label) = (address.to_owned(), label.to_owned());
+    Answer::later(move || done(tray.and_then(|tray| tray.run_menu_entry(&address, level, id, &label))))
 }
 
 impl nova_modules::Module for Tray {

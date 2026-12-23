@@ -43,10 +43,12 @@ pub enum Command {
     /// Answers with a [`TrayMenuLevel`].
     TrayMenu { address: String, id: i32 },
     /// Runs entry `id` of the menu of the tray item at `address` (feature
-    /// `tray`), read at `revision` ([`TrayMenuLevel::revision`]). Notes the
-    /// app's windows first, as `tray_menu_picked` does. A menu the app
-    /// changed since is refused, so a click never lands on another entry.
-    RunTrayMenuEntry { address: String, id: i32, revision: u32 },
+    /// `tray`), which `tray_menu` listed under entry `level` with `label`
+    /// ([`TrayMenuEntry::label`]). Notes the app's windows first, as
+    /// `tray_menu_picked` does. Refused when that level no longer has the
+    /// entry with that label, or it can't be clicked any more, so a click
+    /// never lands on another entry.
+    RunTrayMenuEntry { address: String, level: i32, id: i32, label: String },
 }
 
 /// Pushed by novad on [`TOPIC`].
@@ -115,9 +117,6 @@ pub struct TrayItem {
 /// One level of a tray app's menu, the answer to `tray_menu`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrayMenuLevel {
-    /// The menu's layout revision these entries are from:
-    /// `run_tray_menu_entry` passes it back.
-    pub revision: u32,
     /// The entries that show, in order.
     pub entries: Vec<TrayMenuEntry>,
 }
