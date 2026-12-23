@@ -17,6 +17,7 @@ macro_rules! tokens {
 
 tokens! {
     WIDTH: px = 368.0;
+    MARK_SIZE: px = 28.0;
     PAGE_SLIDE: px = 28.0;
     DURATION_PAGE: ms = 280;
     REVEAL_FIRST: ratio = 0.35;

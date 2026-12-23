@@ -1,6 +1,6 @@
 use crate::drawer::Drawer;
 use crate::logic::{self, Logo};
-use crate::tokens::WIDTH;
+use crate::tokens::{MARK_SIZE, WIDTH};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, Context, Font, FontStyle, Image, ImageFormat, IntoElement, ObjectFit, ParentElement, Pixels,
@@ -8,8 +8,8 @@ use gpui::{
 };
 use nova_look::tokens::QUICK_SETTINGS_PAD as PAD;
 use nova_look::tokens::{
-    BAR_GAP, FONT_DISPLAY, FONT_SIZE_DISPLAY, FONT_SIZE_HEADING, FONT_SIZE_SMALL, GAP, ICON_GAP, ICON_SIZE_MENU,
-    ICON_SIZE_SMALL, LOGO_SIZE, QUICK_SETTINGS_GAP,
+    BAR_GAP, FONT_DISPLAY, FONT_SIZE_DISPLAY, FONT_SIZE_HEADING, FONT_SIZE_SMALL, GAP, ICON_GAP, ICON_SIZE_SMALL,
+    LOGO_SIZE, QUICK_SETTINGS_GAP,
 };
 use nova_look::{Glyph, Icon, LookStyled, Theme, Tile};
 use nova_stage::Part;
@@ -147,7 +147,9 @@ impl Drawer {
         let logo = match logic::logo(host.as_ref().map(|host| &host.os)) {
             Logo::Bundled(_) => logo_image(img(NIXOS_LOGO.clone())),
             Logo::File(path) => logo_image(img(std::path::PathBuf::from(path))),
-            Logo::Mark => Icon::new(Glyph::STAR).size(ICON_SIZE_MENU).color(theme.primary).into_any_element(),
+            Logo::Mark => {
+                Icon::new(Glyph::NOVA).filled(Glyph::NOVA).size(MARK_SIZE).color(theme.primary).into_any_element()
+            }
         };
         div()
             .h(LOGO_SIZE)
