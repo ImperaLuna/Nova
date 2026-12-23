@@ -225,14 +225,15 @@ fn power_request() -> impl Strategy<Value = nova_carrier::Request<nova_power_api
 }
 
 fn screenshot_request() -> impl Strategy<Value = nova_carrier::Request<nova_screenshot_api::Command>> {
-    use nova_screenshot_api::{CaptureMode, Command, PixelRect, ScreenshotAction};
+    use nova_screenshot_api::{CaptureMode, CaptureRegion, Command, PlacedFrame, ScreenshotAction};
     let action =
         prop_oneof![Just(ScreenshotAction::Open), Just(ScreenshotAction::Folder), Just(ScreenshotAction::Delete)];
+    let frame = (any::<String>(), any::<[i32; 2]>(), any::<[u32; 2]>())
+        .prop_map(|(output, [x, y], [width, height])| PlacedFrame { output, x, y, width, height });
     let command = prop_oneof![
         prop_oneof![Just(CaptureMode::Region), Just(CaptureMode::Screen)].prop_map(|mode| Command::Screenshot { mode }),
-        (any::<String>(), any::<[u32; 4]>()).prop_map(|(output, [x, y, width, height])| Command::SaveCapture {
-            output,
-            rect: PixelRect { x, y, width, height }
+        (any::<[u32; 2]>(), proptest::collection::vec(frame, 0..3)).prop_map(|([width, height], frames)| {
+            Command::SaveCapture { region: CaptureRegion { width, height, frames } }
         }),
         Just(Command::CancelCapture),
         (any::<u64>(), action).prop_map(|(id, action)| Command::ScreenshotAction { id, action }),

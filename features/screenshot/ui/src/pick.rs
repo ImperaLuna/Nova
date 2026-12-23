@@ -1,6 +1,7 @@
 use gpui::{Bounds, Pixels, Point, Size, bounds, point, px, size};
 use nova_recording_api::LayoutRect;
-use nova_screenshot_api::PixelRect;
+use nova_screenshot_api::{CaptureRegion, PlacedFrame};
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 pub fn region(from: Point<Pixels>, to: Point<Pixels>) -> Bounds<Pixels> {
@@ -11,15 +12,84 @@ pub fn is_click(region: Bounds<Pixels>, min_drag: Pixels) -> bool {
     region.size.width < min_drag || region.size.height < min_drag
 }
 
-pub fn to_pixels(region: Bounds<Pixels>, scale: f32, frame: Size<u32>) -> PixelRect {
-    let edge = |value: Pixels, round: fn(f32) -> f32, most: u32| -> u32 {
-        round(f32::from(value) * scale).clamp(0.0, most as f32) as u32
+pub fn screen_at(at: Point<Pixels>, screens: &[Bounds<Pixels>]) -> Option<usize> {
+    let away = |screen: &Bounds<Pixels>| {
+        let off = at - keep_on(at, *screen);
+        f32::from(off.x).hypot(f32::from(off.y))
     };
-    let left = edge(region.origin.x, f32::floor, frame.width);
-    let top = edge(region.origin.y, f32::floor, frame.height);
-    let right = edge(region.origin.x + region.size.width, f32::ceil, frame.width);
-    let bottom = edge(region.origin.y + region.size.height, f32::ceil, frame.height);
-    PixelRect { x: left, y: top, width: right.saturating_sub(left), height: bottom.saturating_sub(top) }
+    screens.iter().position(|screen| screen.contains(&at)).or_else(|| {
+        let nearest = screens.iter().enumerate().min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)));
+        nearest.map(|(index, _)| index)
+    })
+}
+
+pub fn keep_on(at: Point<Pixels>, screen: Bounds<Pixels>) -> Point<Pixels> {
+    at.max(&screen.origin).min(&screen.bottom_right())
+}
+
+pub fn clip(layout: Bounds<Pixels>, screen: Bounds<Pixels>) -> Bounds<Pixels> {
+    let [near, far] = [layout.origin, layout.bottom_right()].map(|corner| keep_on(corner, screen) - screen.origin);
+    Bounds::from_corners(near, far)
+}
+
+pub fn part_on(layout: Bounds<Pixels>, screen: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+    Some(clip(layout, screen)).filter(|part| !part.is_empty())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenFrame {
+    pub output: String,
+    pub on_layout: Bounds<Pixels>,
+    pub pixels: Size<u32>,
+}
+
+impl ScreenFrame {
+    fn scale(&self) -> f32 {
+        let width = f32::from(self.on_layout.size.width);
+        if width > 0.0 { self.pixels.width as f32 / width } else { 1.0 }
+    }
+
+    fn placed(&self, origin: Point<Pixels>, scale: f32) -> PlacedFrame {
+        let edge = |value: Pixels, origin: Pixels| (f32::from(value - origin) * scale).round() as i32;
+        let (near, far) = (self.on_layout.origin, self.on_layout.bottom_right());
+        let (x, y) = (edge(near.x, origin.x), edge(near.y, origin.y));
+        let size = if self.scale() == scale {
+            self.pixels
+        } else {
+            size(edge(far.x, origin.x).abs_diff(x), edge(far.y, origin.y).abs_diff(y))
+        };
+        PlacedFrame { output: self.output.clone(), x, y, width: size.width, height: size.height }
+    }
+}
+
+pub fn saved(region: Bounds<Pixels>, screens: &[ScreenFrame]) -> Option<CaptureRegion> {
+    let mut under: Vec<&ScreenFrame> =
+        screens.iter().filter(|screen| part_on(region, screen.on_layout).is_some()).collect();
+    if under.is_empty() {
+        let places: Vec<Bounds<Pixels>> = screens.iter().map(|screen| screen.on_layout).collect();
+        under.push(&screens[screen_at(region.origin, &places)?]);
+    }
+    let densest = under.iter().max_by(|a, b| a.scale().total_cmp(&b.scale()))?;
+    let (origin, scale) = (densest.on_layout.origin, densest.scale());
+    let mut frames: Vec<PlacedFrame> = under.iter().map(|screen| screen.placed(origin, scale)).collect();
+
+    let (near, far) = (region.origin - origin, region.bottom_right() - origin);
+    let across = covered(near.x, far.x, scale, frames.iter().map(|frame| (frame.x, frame.width)))?;
+    let down = covered(near.y, far.y, scale, frames.iter().map(|frame| (frame.y, frame.height)))?;
+    for frame in &mut frames {
+        frame.x -= across.start;
+        frame.y -= down.start;
+    }
+    Some(CaptureRegion { width: across.len() as u32, height: down.len() as u32, frames })
+}
+
+fn covered(near: Pixels, far: Pixels, scale: f32, frames: impl Iterator<Item = (i32, u32)>) -> Option<Range<i32>> {
+    let (first, last) = frames
+        .map(|(start, length)| (start, start.saturating_add_unsigned(length)))
+        .reduce(|(first, last), (start, end)| (first.min(start), last.max(end)))?;
+    let start = (f32::from(near) * scale).floor() as i32;
+    let end = (f32::from(far) * scale).ceil() as i32;
+    Some(start.clamp(first, last)..end.clamp(first, last))
 }
 
 pub fn to_layout(region: Bounds<Pixels>, origin: Point<Pixels>) -> LayoutRect {
@@ -177,18 +247,97 @@ mod tests {
         assert!(!is_click(rect(0.0, 0.0, 4.0, 4.0), px(4.0)));
     }
 
+    fn screen(output: &str, on_layout: Bounds<Pixels>, width: u32, height: u32) -> ScreenFrame {
+        ScreenFrame { output: output.into(), on_layout, pixels: size(width, height) }
+    }
+
+    fn desk() -> [ScreenFrame; 2] {
+        [
+            screen("DP-1", rect(0.0, 0.0, 2560.0, 1440.0), 2560, 1440),
+            screen("DP-2", rect(2560.0, 0.0, 3072.0, 1728.0), 3840, 2160),
+        ]
+    }
+
+    fn placed(output: &str, x: i32, y: i32, width: u32, height: u32) -> PlacedFrame {
+        PlacedFrame { output: output.into(), x, y, width, height }
+    }
+
     #[test]
-    fn frame_pixels_round_outward_at_the_screens_scale_and_stay_on_the_frame() {
-        let frame = size(2560, 1600);
-        assert_eq!(
-            to_pixels(rect(10.25, 20.5, 100.0, 50.0), 2.0, frame),
-            PixelRect { x: 20, y: 41, width: 201, height: 100 }
-        );
-        assert_eq!(
-            to_pixels(rect(-5.0, 1590.0, 1400.0, 40.0), 1.0, frame),
-            PixelRect { x: 0, y: 1590, width: 1395, height: 10 }
-        );
-        assert_eq!(to_pixels(rect(3000.0, 0.0, 10.0, 10.0), 1.0, frame).width, 0);
+    fn a_region_on_one_screen_rounds_outward_at_its_scale_and_stays_on_the_frame() {
+        let dense = [screen("eDP-1", rect(0.0, 0.0, 1280.0, 800.0), 2560, 1600)];
+        let frames = vec![placed("eDP-1", -20, -41, 2560, 1600)];
+        let wanted = CaptureRegion { width: 201, height: 100, frames };
+        assert_eq!(saved(rect(10.25, 20.5, 100.0, 50.0), &dense), Some(wanted));
+
+        let plain = [screen("DP-1", rect(0.0, 0.0, 2560.0, 1600.0), 2560, 1600)];
+        let frames = vec![placed("DP-1", 0, -1590, 2560, 1600)];
+        let wanted = CaptureRegion { width: 1395, height: 10, frames };
+        assert_eq!(saved(rect(-5.0, 1590.0, 1400.0, 40.0), &plain), Some(wanted));
+        assert_eq!(saved(rect(3000.0, 0.0, 10.0, 10.0), &plain).unwrap().width, 0);
+        assert_eq!(saved(rect(0.0, 0.0, 10.0, 10.0), &[]), None);
+    }
+
+    #[test]
+    fn a_region_on_one_of_two_screens_places_that_frame_at_its_own_size() {
+        let on = |region| saved(region, &desk()).unwrap();
+        let right = on(rect(2703.3, 151.7, 100.0, 100.0));
+        assert_eq!((right.width, right.height), (126, 126));
+        assert_eq!(right.frames, [placed("DP-2", -179, -189, 3840, 2160)]);
+        let whole = CaptureRegion { width: 3840, height: 2160, frames: vec![placed("DP-2", 0, 0, 3840, 2160)] };
+        assert_eq!(on(rect(2560.0, 0.0, 3072.0, 1728.0)), whole);
+        let whole = CaptureRegion { width: 2560, height: 1440, frames: vec![placed("DP-1", 0, 0, 2560, 1440)] };
+        assert_eq!(on(rect(0.0, 0.0, 2560.0, 1440.0)), whole);
+    }
+
+    #[test]
+    fn a_region_over_two_scales_is_saved_at_the_highest_with_the_frames_side_by_side() {
+        let joined = saved(rect(2000.0, 1000.0, 1000.0, 600.0), &desk()).unwrap();
+        assert_eq!((joined.width, joined.height), (1250, 750));
+        let [left, right] = joined.frames.as_slice() else { panic!("{joined:?}") };
+        assert_eq!(*left, placed("DP-1", -2500, -1250, 3200, 1800));
+        assert_eq!(*right, placed("DP-2", 700, -1250, 3840, 2160));
+        assert_eq!(left.x + left.width as i32, right.x);
+    }
+
+    #[test]
+    fn a_region_past_the_desktop_ends_at_the_outermost_screens() {
+        let past = saved(rect(-100.0, -100.0, 9000.0, 9000.0), &desk()).unwrap();
+        assert_eq!((past.width, past.height), (7040, 2160));
+        assert_eq!(past.frames, [placed("DP-1", 0, 0, 3200, 1800), placed("DP-2", 3200, 0, 3840, 2160)]);
+    }
+
+    #[test]
+    fn screens_left_of_and_above_the_first_line_up_too() {
+        let desk = [
+            screen("DP-1", rect(0.0, 0.0, 1000.0, 1000.0), 1500, 1500),
+            screen("DP-2", rect(-1000.0, -200.0, 1000.0, 1000.0), 1000, 1000),
+            screen("DP-3", rect(0.0, -1000.0, 1000.0, 1000.0), 1500, 1500),
+        ];
+        let joined = saved(rect(-10.0, -10.0, 20.0, 20.0), &desk).unwrap();
+        assert_eq!((joined.width, joined.height), (30, 30));
+        let places: Vec<(i32, i32)> = joined.frames.iter().map(|frame| (frame.x, frame.y)).collect();
+        assert_eq!(places, [(15, 15), (-1485, -285), (15, -1485)]);
+        assert_eq!((joined.frames[1].width, joined.frames[1].height), (1500, 1500));
+    }
+
+    #[test]
+    fn each_screen_shows_its_own_part_of_a_region() {
+        let [left, right] = desk().map(|screen| screen.on_layout);
+        let region = rect(2000.0, 1000.0, 1000.0, 600.0);
+        assert_eq!(part_on(region, left), Some(rect(2000.0, 1000.0, 560.0, 440.0)));
+        assert_eq!(part_on(region, right), Some(rect(0.0, 1000.0, 440.0, 600.0)));
+        assert_eq!(part_on(rect(100.0, 100.0, 2460.0, 50.0), right), None, "it only touches the edge");
+    }
+
+    #[test]
+    fn the_pointer_is_on_the_screen_under_it_or_the_nearest() {
+        let screens = desk().map(|screen| screen.on_layout);
+        let at = |x: f32, y: f32| screen_at(point(px(x), px(y)), &screens);
+        assert_eq!(at(2559.9, 10.0), Some(0));
+        assert_eq!(at(2560.0, 10.0), Some(1));
+        assert_eq!(at(100.0, 1600.0), Some(0));
+        assert_eq!(at(9000.0, -5.0), Some(1));
+        assert_eq!(screen_at(point(px(0.0), px(0.0)), &[]), None);
     }
 
     #[test]
@@ -242,9 +391,11 @@ mod tests {
         }
         assert_eq!(right.origin.y + right.size.height, bottom.origin.y);
         assert_eq!(top.origin.y + top.size.height, right.origin.y);
-        let saved = to_pixels(rect(100.3, 200.1, 968.9, 768.7), scale, size(2560, 1600));
-        assert_eq!(device(bottom.origin.y).round() as u32, saved.y + saved.height);
-        assert_eq!(device(right.origin.x).round() as u32, saved.x + saved.width);
+        let whole = bounds(point(px(0.0), px(0.0)), screen);
+        let frame = ScreenFrame { output: "eDP-1".into(), on_layout: whole, pixels: size(2560, 1600) };
+        let saved = saved(rect(100.3, 200.1, 968.9, 768.7), &[frame]).unwrap();
+        assert_eq!(device(bottom.origin.y).round() as i32, saved.height as i32 - saved.frames[0].y);
+        assert_eq!(device(right.origin.x).round() as i32, saved.width as i32 - saved.frames[0].x);
     }
 
     #[test]

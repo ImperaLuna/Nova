@@ -103,6 +103,7 @@ impl Capture {
 
     fn show_recording_pick(&mut self, cx: &mut Context<Self>) {
         self.record.picking = true;
+        self.reset_selection(cx);
         self.mode = CaptureMode::Region;
         eprintln!("INFO nova-ui: recording picker shown");
         cx.notify();
@@ -120,6 +121,7 @@ impl Capture {
         self.record.switched = false;
         self.record.countdown = 0;
         self.record.counting = None;
+        self.reset_selection(cx);
         self.mode = CaptureMode::Region;
         if self.record.held {
             Daemon::send(ScreenshotCommand::CancelCapture, cx);
@@ -143,6 +145,7 @@ impl Capture {
             self.record.switched = true;
             self.record.held = true;
             self.record.picking = true;
+            self.reset_selection(cx);
             self.switched = false;
             eprintln!("INFO nova-ui: recording picker shown");
             cx.notify();
@@ -195,7 +198,7 @@ impl Capture {
         cx.notify();
     }
 
-    pub fn record(&mut self, output: String, region: Option<LayoutRect>, cx: &mut Context<Self>) {
+    pub(super) fn record(&mut self, output: String, region: Option<LayoutRect>, cx: &mut Context<Self>) {
         if self.record.countdown > 0 || !self.record.picking {
             return;
         }

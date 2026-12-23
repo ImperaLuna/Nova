@@ -21,9 +21,9 @@ pub enum Command {
     /// freezes the screens and answers once the picker can show; asked again
     /// while it shows, it closes it. `screen` saves the focused screen.
     Screenshot { mode: CaptureMode },
-    /// Saves `rect` of `output`'s frozen frame, in that frame's pixels, and
-    /// closes the picker (the UI).
-    SaveCapture { output: String, rect: PixelRect },
+    /// Saves a region of the frozen frames as one image and closes the
+    /// picker (the UI).
+    SaveCapture { region: CaptureRegion },
     /// Closes the region picker without a screenshot (the UI).
     CancelCapture,
     /// Opens, shows the folder of or deletes a screenshot saved since novad
@@ -73,12 +73,26 @@ pub struct CaptureFrame {
     pub path: String,
 }
 
-/// A rectangle in an image's pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The image a region is saved as: its size in pixels, and the frames under
+/// it. What no frame covers is black.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PixelRect {
-    pub x: u32,
-    pub y: u32,
+pub struct CaptureRegion {
+    pub width: u32,
+    pub height: u32,
+    pub frames: Vec<PlacedFrame>,
+}
+
+/// Where a whole frozen frame lies on the saved image, in that image's
+/// pixels. It may reach past every edge. A frame placed at its own size is
+/// copied pixel by pixel, at another size it is scaled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacedFrame {
+    /// The [`CaptureFrame`]'s output.
+    pub output: String,
+    pub x: i32,
+    pub y: i32,
     pub width: u32,
     pub height: u32,
 }
