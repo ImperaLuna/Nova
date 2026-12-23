@@ -905,6 +905,7 @@ name = "nova-bluetooth"
 version = "0.1.0"
 dependencies = [
  "futures-core",
+ "nova-apps",
  "nova-base",
  "nova-bluetooth-api",
  "nova-carrier",

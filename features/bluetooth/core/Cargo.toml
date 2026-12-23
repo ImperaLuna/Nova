@@ -3,6 +3,7 @@
 # - zbus
 #
 # Allowed workspace crates:
+# - nova-apps
 # - nova-base
 # - nova-bluetooth-api
 # - nova-carrier
@@ -21,6 +22,7 @@ publish.workspace = true
 
 [dependencies]
 nova-bluetooth-api.workspace = true
+nova-apps.workspace = true
 nova-base.workspace = true
 nova-carrier.workspace = true
 nova-hub.workspace = true

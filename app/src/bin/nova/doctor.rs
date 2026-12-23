@@ -1,8 +1,11 @@
 use crate::host::{Distro, Host};
+use nova_bluetooth::managers::{self, Manager};
 use nova_cli::client::{Client, RESTART_COMMAND, Unreachable};
 use nova_daemon_info::{FeatureState, FeatureStatus, UiState, UiStatus};
 use nova_desktop_info::{HYPRLAND_LOCK_RESTORE, HYPRLAND_LOCK_RESTORE_LINE};
 use nova_features::Gpu;
+use nova_process::procfs::PROC;
+use nova_session_bus::Bus;
 use novad::checks;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -57,6 +60,7 @@ pub struct Facts {
     pub config: Result<Vec<String>, String>,
     pub features: Result<Vec<FeatureState>, String>,
     pub lock_restore: Option<Result<bool, String>>,
+    pub bluetooth_managers: Result<Vec<&'static Manager>, String>,
     pub fonts: Result<Vec<(&'static str, String)>, String>,
 }
 
@@ -72,8 +76,14 @@ impl Facts {
             config: checks::read_config(&config_dir.join("config.toml"), &checks::default_themes_dir()),
             features: features(&nova_features::default_dir(), &nova_paths::config_files("features.toml"), &path_var),
             lock_restore: checks::restores_session_lock(|name| std::env::var_os(name)),
+            bluetooth_managers: managers::others_running(&Bus::System, Path::new(PROC)),
             fonts: match_fonts(&path_var),
         }
+    }
+
+    fn is_on(&self, id: &str) -> bool {
+        let is_on = |feature: &FeatureState| feature.id == id && feature.status != FeatureStatus::Off;
+        self.features.as_ref().is_ok_and(|features| features.iter().any(is_on))
     }
 }
 
@@ -118,6 +128,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
     ];
     lines.extend(features_lines(&facts.features, &facts.host.distro));
     lines.extend(lock_restore_line(facts));
+    lines.extend(bluetooth_lines(facts));
     lines
 }
 
@@ -312,10 +323,7 @@ fn features_lines(features: &Result<Vec<FeatureState>, String>, distro: &Distro)
 }
 
 fn lock_restore_line(facts: &Facts) -> Option<Line> {
-    let on = facts.features.as_ref().is_ok_and(|features| {
-        features.iter().any(|feature| feature.id == nova_lock::FEATURE_ID && feature.status != FeatureStatus::Off)
-    });
-    let compositor = facts.compositor.filter(|_| on)?;
+    let compositor = facts.compositor.filter(|_| facts.is_on(nova_lock::FEATURE_ID))?;
     match facts.lock_restore.as_ref()? {
         Ok(true) => None,
         Err(problem) => Some(Line::new(
@@ -332,6 +340,27 @@ fn lock_restore_line(facts: &Facts) -> Option<Line> {
             ),
         )),
     }
+}
+
+fn bluetooth_lines(facts: &Facts) -> Vec<Line> {
+    if !facts.is_on(nova_bluetooth::FEATURE_ID) {
+        return vec![];
+    }
+    let warning = |detail: String| Line::new(Level::Warn, "bluetooth", detail);
+    let managers = match &facts.bluetooth_managers {
+        Ok(managers) => managers,
+        Err(problem) => {
+            return vec![warning(format!("can't tell whether another Bluetooth manager runs: {problem}"))];
+        }
+    };
+    let lines = managers.iter().map(|manager| {
+        let turn_off = match (&facts.host.distro, manager.nixos_option) {
+            (Distro::NixOs, Some(option)) => format!("set `{option}` and rebuild"),
+            _ => manager.turn_off.to_owned(),
+        };
+        warning(format!("{} runs too and fights Nova over Bluetooth's power and pairing; {turn_off}", manager.name))
+    });
+    lines.collect()
 }
 
 #[cfg(test)]
@@ -366,6 +395,7 @@ mod tests {
                 feature("recording", FeatureStatus::Off, &[]),
             ]),
             lock_restore: Some(Ok(true)),
+            bluetooth_managers: Ok(vec![]),
             fonts: Ok(nova_theme_info::FONTS.into_iter().map(|family| (family, family.to_owned())).collect()),
         }
     }
@@ -398,6 +428,30 @@ mod tests {
         );
         facts.lock_restore = Some(Ok(true));
         assert!(!rendered(&facts).contains("lock        "), "{}", rendered(&facts));
+    }
+
+    #[test]
+    fn another_bluetooth_manager_warns_while_the_feature_is_on() {
+        let mut facts = healthy();
+        let managers = managers::KNOWN.iter().filter(|manager| ["Blueman", "Overskride"].contains(&manager.name));
+        facts.bluetooth_managers = Ok(managers.collect());
+        assert!(!rendered(&facts).contains("bluetooth"), "the feature is off: no line");
+        facts.features = Ok(vec![feature("bluetooth", FeatureStatus::Ready, &[])]);
+        let text = rendered(&facts);
+        assert!(
+            text.contains(
+                "warn  bluetooth   Blueman runs too and fights Nova over Bluetooth's power and pairing; set \
+                 `services.blueman.enable = false;` and rebuild"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("Overskride runs too") && text.contains("quit it and uninstall it"), "{text}");
+        facts.host.distro = Distro::Other("gentoo".into());
+        assert!(!rendered(&facts).contains("services.blueman"), "{}", rendered(&facts));
+        facts.bluetooth_managers = Err("no bus".into());
+        assert!(rendered(&facts).contains("can't tell whether another Bluetooth manager runs: no bus"));
+        facts.bluetooth_managers = Ok(vec![]);
+        assert!(!rendered(&facts).contains("warn"), "{}", rendered(&facts));
     }
 
     #[test]

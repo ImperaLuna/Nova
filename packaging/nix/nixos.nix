@@ -101,7 +101,10 @@ in
           && !(config.services.pipewire.enable && config.services.pipewire.pulse.enable)
           && !config.services.pulseaudio.enable
         )
-        "programs.nova: the sound feature reads volume and devices from a PulseAudio socket, and none is set up. Set services.pipewire.enable and services.pipewire.pulse.enable, or turn the feature off (programs.nova.features.sound.enable = false).";
+        "programs.nova: the sound feature reads volume and devices from a PulseAudio socket, and none is set up. Set services.pipewire.enable and services.pipewire.pulse.enable, or turn the feature off (programs.nova.features.sound.enable = false)."
+      ++
+        lib.optional (lib.elem "bluetooth" on && config.services.blueman.enable)
+          "programs.nova: Blueman and Nova's bluetooth feature fight over Bluetooth's power and pairing. Set services.blueman.enable = false, or turn the feature off (programs.nova.features.bluetooth.enable = false).";
 
     systemd.packages = [ cfg.package ];
     # NixOS ignores [Install] in packaged units; this is the unit's WantedBy=.

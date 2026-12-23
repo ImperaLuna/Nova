@@ -13,6 +13,7 @@ use zbus::interface;
 use zbus::wire::{OwnedVariant, Str};
 
 mod fake_bluez;
+mod managers;
 use fake_bluez::*;
 
 const WAIT: Duration = Duration::from_secs(15);
