@@ -129,9 +129,19 @@ pub(crate) async fn item_text(connection: &Connection, bus: &str, path: &str, na
     Ok(text.chars().take(MAX_TEXT_CHARS).collect())
 }
 
-pub(crate) async fn item_props(connection: &Connection, bus: &str, path: &str) -> Option<look::Props> {
+pub(crate) enum LookAnswer {
+    Props(look::Props),
+    NoProps,
+    Silent,
+}
+
+pub(crate) async fn item_look(connection: &Connection, bus: &str, path: &str) -> LookAnswer {
     let reply = connection.call_method(Some(bus), path, Some(PROPERTIES), "GetAll", &(ITEM_INTERFACE,)).await;
-    reply.and_then(|reply| reply.body().deserialize::<HashMap<String, OwnedValue>>()).map(look::Props::from_all).ok()
+    match reply.and_then(|reply| reply.body().deserialize::<HashMap<&str, Property>>().map(look::Props::from_all)) {
+        Ok(props) => LookAnswer::Props(props),
+        Err(e) if says_not_there(&e) => LookAnswer::NoProps,
+        Err(_) => LookAnswer::Silent,
+    }
 }
 
 // libayatana's items have only a menu, and Electron's can't be introspected:

@@ -67,7 +67,8 @@ impl Published for Event {
 }
 
 /// The system tray (feature `tray`): the StatusNotifierItems apps
-/// registered with novad's watcher, in the order they did.
+/// registered with novad's watcher, in the order they did. One whose
+/// `Status` is `Passive` is left out until it says otherwise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tray {
     pub items: Vec<TrayItem>,
@@ -98,8 +99,9 @@ pub struct TrayItem {
     pub menu_only: bool,
     /// The item's own picture as a file: its icon name looked up in its
     /// own folder (`IconThemePath`) or the icon theme, or the pixels it
-    /// sent, written out as a PNG. Its attention picture while it asks for
-    /// attention, when it has one. `None` when it has no usable picture.
+    /// sent, written out as a PNG, or else an XPM in its own folder. Its
+    /// attention picture while it asks for attention, when it has one.
+    /// `None` when it has no usable picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// It asks for attention (`Status` is `NeedsAttention`).

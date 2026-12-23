@@ -1,12 +1,15 @@
+use crate::property::Property;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use zbus::OwnedVariant as OwnedValue;
 
+const PASSIVE: &str = "Passive";
 const NEEDS_ATTENTION: &str = "NeedsAttention";
 const NO_MENU: [&str; 3] = ["", "/", "/NO_DBUSMENU"];
 const MAX_SIDE: i32 = 256;
-const MAX_PIXMAPS: usize = 16;
-const EXTENSIONS: [&str; 2] = ["png", "svg"];
+pub const MAX_PIXMAPS: usize = 16;
+const DRAWN_EXTENSIONS: [&str; 2] = ["png", "svg"];
+// nova-ui's decoder reads no XPM: https://docs.rs/image/0.25.10/image/enum.ImageFormat.html
+const LAST_RESORT_EXTENSIONS: [&str; 1] = ["xpm"];
 const MAX_FOLDER_DEPTH: usize = 3;
 
 pub type Pixmap = (i32, i32, Vec<u8>);
@@ -24,34 +27,26 @@ pub struct Props {
 }
 
 impl Props {
-    pub fn from_all(all: HashMap<String, OwnedValue>) -> Self {
-        let text =
-            |name: &str| all.get(name).and_then(|value| String::try_from(value.clone()).ok()).unwrap_or_default();
-        let path = |name: &str| {
-            all.get(name)
-                .and_then(|value| zbus::OwnedObjectPath::try_from(value.clone()).ok())
-                .map(|path| path.to_string())
-                .unwrap_or_default()
-        };
-        let pixmaps = |name: &str| {
-            all.get(name)
-                .and_then(|value| Vec::<Pixmap>::try_from(value.clone()).ok())
-                .map(|mut list| {
-                    list.truncate(MAX_PIXMAPS);
-                    list
-                })
-                .unwrap_or_default()
-        };
-        Self {
-            status: text("Status"),
-            icon_name: text("IconName"),
-            icon_pixmap: pixmaps("IconPixmap"),
-            attention_icon_name: text("AttentionIconName"),
-            attention_icon_pixmap: pixmaps("AttentionIconPixmap"),
-            icon_theme_path: text("IconThemePath"),
-            item_is_menu: all.get("ItemIsMenu").and_then(|value| bool::try_from(value).ok()).unwrap_or(false),
-            menu: path("Menu"),
+    pub fn from_all(all: HashMap<&str, Property>) -> Self {
+        let mut props = Self::default();
+        for (name, value) in all {
+            match (name, value) {
+                ("Status", Property::Text(status)) => props.status = status,
+                ("IconName", Property::Text(name)) => props.icon_name = name,
+                ("IconPixmap", Property::Pixmaps(pixmaps)) => props.icon_pixmap = pixmaps,
+                ("AttentionIconName", Property::Text(name)) => props.attention_icon_name = name,
+                ("AttentionIconPixmap", Property::Pixmaps(pixmaps)) => props.attention_icon_pixmap = pixmaps,
+                ("IconThemePath", Property::Text(folder)) => props.icon_theme_path = folder,
+                ("ItemIsMenu", Property::Flag(is_menu)) => props.item_is_menu = is_menu,
+                ("Menu", Property::Path(menu)) => props.menu = menu,
+                _ => {}
+            }
         }
+        props
+    }
+
+    pub fn passive(&self) -> bool {
+        self.status == PASSIVE
     }
 
     pub fn attention(&self) -> bool {
@@ -75,6 +70,7 @@ impl Props {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Look {
     pub icon: Option<String>,
+    pub passive: bool,
     pub attention: bool,
     pub menu_path: Option<String>,
     pub is_menu: bool,
@@ -96,8 +92,17 @@ impl Pictures<'_> {
         {
             remove(old);
         }
-        let icon = named.or_else(|| written.as_ref().map(|path| path.to_string_lossy().into_owned()));
-        Look { icon, attention: props.attention(), menu_path: props.menu_path(), is_menu: props.item_is_menu, written }
+        let icon = named
+            .or_else(|| written.as_ref().map(|path| path.to_string_lossy().into_owned()))
+            .or_else(|| in_own_folder(&props.icon_theme_path, name, &LAST_RESORT_EXTENSIONS));
+        Look {
+            icon,
+            passive: props.passive(),
+            attention: props.attention(),
+            menu_path: props.menu_path(),
+            is_menu: props.item_is_menu,
+            written,
+        }
     }
 
     fn named(&self, name: &str, folder: &str) -> Option<String> {
@@ -108,13 +113,7 @@ impl Pictures<'_> {
         if path.is_absolute() {
             return path.is_file().then(|| name.to_string());
         }
-        if !folder.is_empty()
-            && is_plain_name(name)
-            && let Some(found) = in_folder(Path::new(folder), name, MAX_FOLDER_DEPTH)
-        {
-            return Some(found.to_string_lossy().into_owned());
-        }
-        self.icons.find(name)
+        in_own_folder(folder, name, &DRAWN_EXTENSIONS).or_else(|| self.icons.find(name))
     }
 
     fn write(&self, pixmaps: &[Pixmap], serial: u64) -> Option<PathBuf> {
@@ -130,13 +129,14 @@ impl Pictures<'_> {
     }
 }
 
-pub fn largest(pixmaps: &[Pixmap]) -> Option<(u32, u32, Vec<u8>)> {
-    let fits = |(width, height, pixels): &&Pixmap| {
-        (1..=MAX_SIDE).contains(width)
-            && (1..=MAX_SIDE).contains(height)
-            && i64::try_from(pixels.len()).is_ok_and(|len| len == i64::from(*width) * i64::from(*height) * 4)
-    };
-    let (width, height, argb) = pixmaps.iter().filter(fits).max_by_key(|(width, height, _)| width * height)?;
+pub fn fits(width: i32, height: i32, pixels: &[u8]) -> bool {
+    (1..=MAX_SIDE).contains(&width)
+        && (1..=MAX_SIDE).contains(&height)
+        && i64::try_from(pixels.len()).is_ok_and(|len| len == i64::from(width) * i64::from(height) * 4)
+}
+
+fn largest(pixmaps: &[Pixmap]) -> Option<(u32, u32, Vec<u8>)> {
+    let (width, height, argb) = pixmaps.iter().max_by_key(|(width, height, _)| width * height)?;
     let rgba = argb.as_chunks::<4>().0.iter().flat_map(|&[a, r, g, b]| [r, g, b, a]).collect();
     Some((u32::try_from(*width).ok()?, u32::try_from(*height).ok()?, rgba))
 }
@@ -160,9 +160,17 @@ fn content_hash(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-fn in_folder(folder: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+fn in_own_folder(folder: &str, name: &str, extensions: &[&str]) -> Option<String> {
+    if folder.is_empty() || !is_plain_name(name) {
+        return None;
+    }
+    let found = in_folder(Path::new(folder), name, extensions, MAX_FOLDER_DEPTH)?;
+    Some(found.to_string_lossy().into_owned())
+}
+
+fn in_folder(folder: &Path, name: &str, extensions: &[&str], depth: usize) -> Option<PathBuf> {
     let here =
-        EXTENSIONS.iter().map(|extension| folder.join(format!("{name}.{extension}"))).find(|path| path.is_file());
+        extensions.iter().map(|extension| folder.join(format!("{name}.{extension}"))).find(|path| path.is_file());
     if here.is_some() || depth == 0 {
         return here;
     }
@@ -173,7 +181,7 @@ fn in_folder(folder: &Path, name: &str, depth: usize) -> Option<PathBuf> {
         .map(|entry| entry.path())
         .collect();
     folders.sort_by_key(|path| std::cmp::Reverse(leading_number(path)));
-    folders.into_iter().find_map(|inner| in_folder(&inner, name, depth - 1))
+    folders.into_iter().find_map(|inner| in_folder(&inner, name, extensions, depth - 1))
 }
 
 fn is_plain_name(name: &str) -> bool {
@@ -295,8 +303,11 @@ mod tests {
 
     #[test]
     fn odd_pictures_and_menus_are_left_out() {
-        let broken = vec![(2, 2, vec![0; 4]), (0, 0, vec![]), (MAX_SIDE + 1, 1, vec![0; 4 * (MAX_SIDE as usize + 1)])];
-        assert_eq!(largest(&broken), None);
+        assert!(fits(MAX_SIDE, 1, &[0; 4 * MAX_SIDE as usize]));
+        for (width, height, len) in [(2, 2, 4), (0, 0, 0), (-1, -1, 4), (MAX_SIDE + 1, 1, 4 * (MAX_SIDE as usize + 1))]
+        {
+            assert!(!fits(width, height, &vec![0; len]), "{width}x{height} with {len} bytes");
+        }
         for menu in NO_MENU {
             assert_eq!(Props { menu: menu.into(), ..Props::default() }.menu_path(), None);
         }

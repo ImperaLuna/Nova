@@ -2,8 +2,12 @@ mod app;
 pub use app::candidates;
 mod bus;
 mod look;
+mod look_reads;
 mod menu;
+mod property;
 use bus::*;
+use look_reads::LookReads;
+use property::Property;
 #[cfg(any(test, feature = "test-support"))]
 #[expect(clippy::unwrap_used, reason = "test helpers fail the test that calls them, loudly")]
 pub mod test_items;
@@ -27,7 +31,6 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
-use zbus::OwnedVariant as OwnedValue;
 use zbus::fdo::RequestNameReply;
 use zbus::message::Header;
 use zbus::names::{BusName, UniqueName};
@@ -101,6 +104,17 @@ struct State {
     next_serial: u64,
 }
 
+impl State {
+    fn item_at(&mut self, owner: &str, path: &str) -> Option<&mut Item> {
+        self.items.iter_mut().find(|item| item.owner == owner && item.path() == path)
+    }
+
+    fn is_passive(&self, address: &str) -> bool {
+        let read = self.items.iter().find(|item| item.address == address).and_then(|item| item.read.as_ref());
+        read.is_some_and(|read| read.look.passive)
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Saved {
     #[serde(default)]
@@ -113,7 +127,7 @@ struct Item {
     owner: String,
     serial: u64,
     read: Option<Read>,
-    look_stale: bool,
+    look_reads: LookReads,
 }
 
 impl Item {
@@ -194,7 +208,7 @@ impl Tray {
         let at = state.saved.hidden.iter().position(|kept| kept == id);
         match (hidden, at) {
             (true, None) => {
-                if !self.shared.event(&state).items.iter().any(|item| key(item) == id) {
+                if !self.shared.items(&state).iter().any(|item| key(item) == id) {
                     return Err(format!("no tray app {id:?}"));
                 }
                 if state.saved.hidden.len() >= MAX_HIDDEN {
@@ -302,7 +316,7 @@ impl Tray {
 
     fn item(&self, wanted: impl Fn(&TrayItem) -> bool) -> Option<TrayItem> {
         let state = lock(&self.shared.state);
-        self.shared.event(&state).items.into_iter().find(|item| wanted(item))
+        self.shared.items(&state).into_iter().find(|item| wanted(item))
     }
 
     fn send_activate(&self, address: &str) -> Result<Sent, String> {
@@ -334,6 +348,11 @@ impl Shared {
     }
 
     fn event(&self, state: &State) -> TrayEvent {
+        let items = self.items(state).into_iter().filter(|item| !state.is_passive(&item.address)).collect();
+        TrayEvent { items, hidden: state.saved.hidden.clone() }
+    }
+
+    fn items(&self, state: &State) -> Vec<TrayItem> {
         let read: Vec<(bool, TrayItem)> = state
             .items
             .iter()
@@ -355,8 +374,7 @@ impl Shared {
                 ))
             })
             .collect();
-        let items = without_bridged_twins(read);
-        TrayEvent { items, hidden: state.saved.hidden.clone() }
+        without_bridged_twins(read)
     }
 
     fn publish(&self, state: &mut State) {
@@ -414,12 +432,12 @@ impl Shared {
             owner,
             serial,
             read: None,
-            look_stale: false,
+            look_reads: LookReads::default(),
         });
         Ok((address, true))
     }
 
-    async fn read(&self, connection: &Connection, address: &str) {
+    async fn read(self: &Arc<Self>, connection: &Connection, address: &str) {
         let Some((bus, owner)) = lock(&self.state)
             .items
             .iter()
@@ -451,56 +469,28 @@ impl Shared {
             self.logger.log(LogLevel::Debug, LOG_SOURCE, &message);
         }
         let title = title.unwrap_or_default();
-        let props = item_props(connection, &owner, path).await.unwrap_or_default();
+        let asked_at = self.look_changes(&owner, path);
+        let look = item_look(connection, &owner, path).await;
         let app_ids = app::candidates(&self.proc_root, pid.as_ref().ok().copied(), &id);
         let bridged = pid.as_ref().is_ok_and(|&pid| app::is_bridge(&self.proc_root, pid));
-        if self.install(
-            address,
-            &owner,
-            Read { id, title, app_ids, bridged, menu_only, look: look::Look::default() },
-            &props,
-        ) {
-            Box::pin(self.look_changed(connection, &owner, path)).await;
-        }
+        let read = Read { id, title, app_ids, bridged, menu_only, look: look::Look::default() };
+        self.install(address, &owner, read, (&look, asked_at));
+        self.first_look(connection, &owner, path, !matches!(look, LookAnswer::Silent)).await;
     }
 
-    fn install(&self, address: &str, owner: &str, mut read: Read, props: &look::Props) -> bool {
+    fn install(&self, address: &str, owner: &str, read: Read, (look, asked_at): (&LookAnswer, u64)) {
         let mut state = lock(&self.state);
         let Some(item) = state.items.iter_mut().find(|item| item.address == address && item.owner == owner) else {
-            return false;
+            return;
         };
         self.logger.info(LOG_SOURCE, &format!("{address} came: {} ({})", read.id, read.app_ids.join(", ")));
-        read.look = self.pictures().look(props, item.serial, None);
         item.read = Some(read);
-        let stale = std::mem::take(&mut item.look_stale);
+        self.show_look(item, look, asked_at);
         self.publish(&mut state);
-        stale
     }
 
     fn pictures(&self) -> look::Pictures<'_> {
         look::Pictures { icons: &self.icons, folder: &self.pictures }
-    }
-
-    async fn look_changed(&self, connection: &Connection, sender: &str, path: &str) {
-        {
-            let mut state = lock(&self.state);
-            let Some(item) = state.items.iter_mut().find(|item| item.owner == sender && item.path() == path) else {
-                return;
-            };
-            if item.read.is_none() {
-                item.look_stale = true;
-                return;
-            }
-        }
-        let Some(props) = item_props(connection, sender, path).await else { return };
-        let mut state = lock(&self.state);
-        let Some(item) = state.items.iter_mut().find(|item| item.owner == sender && item.path() == path) else {
-            return;
-        };
-        let serial = item.serial;
-        let Some(read) = item.read.as_mut() else { return };
-        read.look = self.pictures().look(&props, serial, read.look.written.as_deref());
-        self.publish(&mut state);
     }
 
     fn mark_menu_only(&self, address: &str) {
