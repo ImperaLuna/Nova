@@ -8,6 +8,7 @@
 # outside.
 #
 # Allowed outside crates:
+# - futures
 # - gpui
 #
 # Allowed workspace crates:
@@ -28,6 +29,7 @@ publish.workspace = true
 workspace = "../../app-ui"
 
 [dependencies]
+futures.workspace = true
 gpui.workspace = true
 nova-daemon-info.workspace = true
 nova-desktop-info.workspace = true

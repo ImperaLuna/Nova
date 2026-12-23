@@ -11,6 +11,7 @@ use crate::reveal::Reveal;
 use crate::satellites;
 use crate::scenes::Scenes;
 use crate::screens::{Screen, Screens};
+use crate::sleeping::Sleeping;
 use crate::slots::{HOST_BAR_CENTER, HOST_BAR_LEFT, HOST_BAR_RIGHT, HOST_STAGE_PANELS, Slots};
 use crate::stage::{self, Panels};
 use crate::tokens::STAGE_NAMESPACE;
@@ -175,17 +176,19 @@ pub(crate) struct Shared {
     pub screens: Entity<Screens>,
     pub scenes: Entity<Scenes>,
     pub covers: Entity<Covers>,
+    pub sleeping: Entity<Sleeping>,
     pub log_frames: bool,
 }
 
 fn observers(shared: &Shared, window: &mut Window, cx: &mut Context<StageView>) -> Vec<Subscription> {
-    let Shared { panels, slots, screens, scenes, covers, .. } = shared;
+    let Shared { panels, slots, screens, scenes, covers, sleeping, .. } = shared;
     vec![
         cx.observe_in(slots, window, |stage: &mut StageView, _, window, cx| stage.sync_items(window, cx)),
         cx.observe_in(panels, window, |stage: &mut StageView, _, window, cx| stage.follow_panels(window, cx)),
         cx.observe_in(screens, window, StageView::follow_screen),
         cx.observe_in(scenes, window, StageView::follow_scenes),
         cx.observe_in(covers, window, StageView::follow_covers),
+        cx.observe_in(sleeping, window, StageView::follow_power),
         Shown::observe(cx, StageView::follow_shown),
         cx.on_release(|stage: &mut StageView, cx| stage.leave(cx)),
     ]

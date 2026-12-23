@@ -3559,6 +3559,7 @@ dependencies = [
 name = "nova-stage"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui",
  "nova-daemon-info",
  "nova-desktop-info",

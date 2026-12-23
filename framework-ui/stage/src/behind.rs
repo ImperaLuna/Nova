@@ -2,6 +2,7 @@ use crate::copy_plan::CopyPlan;
 use crate::covers::Covers;
 use crate::darkness::{Darkness, Sight};
 use crate::scenes::{Change, Scene, Scenes};
+use crate::sleeping::Sleeping;
 use crate::stage;
 use crate::tokens::COPY_DELAY;
 use crate::view::StageView;
@@ -23,6 +24,8 @@ pub(crate) struct Behind {
     screens_covered: bool,
     partly_hidden: bool,
     unsupported: bool,
+    was_off: bool,
+    logged: Logged,
 }
 
 impl Behind {
@@ -37,8 +40,17 @@ impl Behind {
             screens_covered: false,
             partly_hidden: false,
             unsupported: false,
+            was_off: false,
+            logged: Logged::Nothing,
         }
     }
+}
+
+#[derive(PartialEq, Eq)]
+enum Logged {
+    Nothing,
+    CanTell,
+    Waits,
 }
 
 struct Asked {
@@ -51,6 +63,7 @@ enum Seen {
     Moving,
     Covered,
     Locked,
+    Off,
 }
 
 impl StageView {
@@ -128,7 +141,9 @@ impl StageView {
     }
 
     fn sees(&self, now: Instant, cx: &Context<Self>) -> Seen {
-        if cx.session_lock_state() != SessionLockState::Unlocked {
+        if self.is_off(cx) {
+            Seen::Off
+        } else if cx.session_lock_state() != SessionLockState::Unlocked {
             Seen::Locked
         } else if self.panels.read(cx).open.covers(self.screen.id) || self.hidden(now, cx) {
             Seen::Covered
@@ -151,6 +166,24 @@ impl StageView {
             Seen::Covered if self.behind.windows_changed => self.rest(now, cx),
             Seen::Covered => {}
             Seen::Locked => {}
+            Seen::Off => self.wait_for_the_screen(),
+        }
+    }
+
+    fn is_off(&self, cx: &App) -> bool {
+        stage::sleeping(cx).is_some_and(|sleeping| sleeping.read(cx).is_off(&self.screen.name))
+    }
+
+    pub fn follow_power(&mut self, _: Entity<Sleeping>, window: &mut Window, cx: &mut Context<Self>) {
+        let off = self.is_off(cx);
+        if std::mem::replace(&mut self.behind.was_off, off) && !off {
+            self.look_behind(window, cx);
+        }
+    }
+
+    fn wait_for_the_screen(&mut self) {
+        if std::mem::replace(&mut self.behind.logged, Logged::Waits) != Logged::Waits {
+            eprintln!("INFO nova-ui: {} is off, so the glass looks behind it once it is on", self.screen.name);
         }
     }
 
@@ -180,8 +213,9 @@ impl StageView {
         let now = Instant::now();
         match copied {
             Ok(mut copy) => {
-                if self.behind.plan.worked() {
-                    eprintln!("INFO nova-ui: the glass can tell what is behind it on {} again", self.screen.name);
+                self.behind.plan.worked();
+                if std::mem::replace(&mut self.behind.logged, Logged::CanTell) != Logged::CanTell {
+                    eprintln!("INFO nova-ui: the glass can tell what is behind it on {}", self.screen.name);
                 }
                 if !matches!(self.sees(now, cx), Seen::Clear) {
                     return;
@@ -200,7 +234,9 @@ impl StageView {
                     self.darkness_changed(cx);
                 }
             }
+            Err(_) if self.is_off(cx) => {}
             Err(problem) => {
+                self.behind.logged = Logged::Nothing;
                 self.behind.unsupported = matches!(problem, Problem::Unsupported(_));
                 if self.behind.plan.failed(now) {
                     let name = &self.screen.name;

@@ -169,7 +169,8 @@ sample`). Every ui crate draws with it:
   (`framework-ui/stage`) turns a copy of the screen, 64 by 36 pixels, into a
   darkness for each spot. `nova-screen-copy` takes the copy on the graphics
   card. `CopyPlan` says when: after the screen's windows or the focused
-  title changed, never at rest or while a panel is open. The copy stays in
+  title changed, never at rest, while a panel is open or while the screen
+  is off (a screen that is off draws no frame to copy). The copy stays in
   memory and never reaches a log or a file.
 - A window draws at most 32 shader rectangles a frame (the fork's
   `paint_shader`): each glass with a shadow is one, each wallpaper card
