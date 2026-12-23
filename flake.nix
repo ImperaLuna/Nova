@@ -172,6 +172,7 @@
                     --replace-fail @nova@ $out/bin/nova
                   install -Dm644 ${./packaging/systemd/app-.service.d/nova.conf} $out/lib/systemd/user/app-.service.d/nova.conf
                   install -Dm644 -t $out/lib/udev/rules.d ${./features/peripherals/udev}/*.rules
+                  install -Dm644 ${./packaging/icon.svg} $out/share/icons/hicolor/scalable/apps/nova.svg
                 ''
               );
         };
