@@ -5,11 +5,9 @@ default = true
 daemon = "wallpaper"
 
 # awww (formerly swww) draws the images and fades between them; novad runs
-# its daemon. Fedora and Debian don't package it yet: install it from its
-# releases and the feature turns on.
+# its daemon.
 [variants.default]
 nix = ["awww"]
-arch = ["awww"]
 
 [check]
 binaries = ["awww", "awww-daemon"]

@@ -1,6 +1,5 @@
--- Nova's Hyprland rules for a Lua config (all of 0.57), written by
--- `nova setup` to ~/.config/nova/hyprland.lua (or loaded by the home-manager
--- module) and required from Hyprland's hyprland.lua. hyprland.conf beside
+-- Nova's Hyprland rules for a Lua config (all of 0.57), linked to
+-- ~/.config/nova/hyprland.lua by the home-manager module and required from Hyprland's hyprland.lua. hyprland.conf beside
 -- this file says the same in the old format.
 
 hl.config({

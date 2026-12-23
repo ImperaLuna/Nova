@@ -2,10 +2,9 @@
 # switch per feature that also installs what the feature needs.
 #
 # Turn features on or off either with programs.nova.features.<id>.enable,
-# or with programs.nova.featuresFile, Nova's own features.toml (the same
-# file `nova setup` reads on other distros). A feature with modes also has
-# programs.nova.features.<id>.mode. The switches start from that file, so
-# setting one still wins over it.
+# or with programs.nova.featuresFile, Nova's own features.toml. A feature
+# with modes also has programs.nova.features.<id>.mode. The switches start
+# from that file, so setting one still wins over it.
 { packages }:
 {
   config,
@@ -54,8 +53,7 @@ in
       example = lib.literalExpression "./nova/features.toml";
       description = ''
         Nova's features.toml (`enabled = [...]`, `disabled = [...]`, and
-        `[modes]`), as on other distros. When set, each feature's switch and
-        mode start from it.
+        `[modes]`). When set, each feature's switch and mode start from it.
       '';
     };
 

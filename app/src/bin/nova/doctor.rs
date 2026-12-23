@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-const SETUP_COMMAND: &str = "nova setup";
 const NIXOS_HYPRLAND_RULES: &str = "/etc/xdg/nova/hyprland.lua";
 const FC_MATCH_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -161,13 +160,7 @@ fn system(host: &Host) -> Line {
         [] => "no GPU found".to_owned(),
         gpus => gpus.iter().map(|gpu| gpu_name(*gpu, host.nvidia_driver)).collect::<Vec<_>>().join(" + "),
     };
-    let detail = format!("{}, {gpus}", host.distro);
-    match host.distro {
-        Distro::Other(_) => {
-            Line::new(Level::Warn, "system", format!("{detail}: `{SETUP_COMMAND}` can't install packages here"))
-        }
-        _ => Line::new(Level::Ok, "system", detail),
-    }
+    Line::new(Level::Ok, "system", format!("{}, {gpus}", host.distro))
 }
 
 fn gpu_name(gpu: Gpu, nvidia_driver: bool) -> &'static str {
@@ -259,7 +252,7 @@ fn fonts(matched: &Result<Vec<(&'static str, String)>, String>, distro: &Distro)
     }
     let install = match distro {
         Distro::NixOs => "Nova's Nix module installs them with `programs.nova.fonts.enable = true;` and a rebuild",
-        _ => "install them from your distro's packages or fonts.google.com",
+        Distro::Other(_) => "install them from your distro's packages or fonts.google.com",
     };
     Line::new(Level::Warn, "fonts", format!("{} not installed; {install}", missing.join(", ")))
 }
@@ -279,7 +272,7 @@ fn features_lines(features: &Result<Vec<FeatureState>, String>, distro: &Distro)
                     "Nova's Nix module installs it with `programs.nova.features.{}.enable = true;` and a rebuild",
                     feature.id
                 ),
-                _ => format!("`{SETUP_COMMAND}` installs it"),
+                Distro::Other(_) => "install it so it's on PATH".to_owned(),
             };
             Line::new(Level::Fail, "features", format!("{} needs {}; {install}", feature.id, needs.join(", ")))
         })
@@ -344,23 +337,15 @@ fn lock_restore_line(facts: &Facts) -> Option<Line> {
             "lock",
             format!("can't tell whether a lock screen that crashed can lock again: {problem}"),
         )),
-        Ok(false) => {
-            let load = match facts.host.distro {
-                Distro::NixOs => format!(
-                    "Nova's home-manager module loads them, or with its NixOS module add `require(\"{NIXOS_HYPRLAND_RULES}\")` to \
-                     hyprland.lua"
-                ),
-                _ => format!("`{SETUP_COMMAND}` loads them"),
-            };
-            Some(Line::new(
-                Level::Fail,
-                "lock",
-                format!(
-                    "{compositor}'s {HYPRLAND_LOCK_RESTORE} is off, so a lock screen that crashes leaves you locked out until a \
-                     TTY; Nova's Hyprland rules turn it on, and {load}"
-                ),
-            ))
-        }
+        Ok(false) => Some(Line::new(
+            Level::Fail,
+            "lock",
+            format!(
+                "{compositor}'s {HYPRLAND_LOCK_RESTORE} is off, so a lock screen that crashes leaves you locked out until a \
+                 TTY; Nova's Hyprland rules turn it on, and Nova's home-manager module loads them, or with its NixOS \
+                 module add `require(\"{NIXOS_HYPRLAND_RULES}\")` to hyprland.lua"
+            ),
+        )),
     }
 }
 
@@ -403,7 +388,7 @@ mod tests {
 
     fn healthy() -> Facts {
         Facts {
-            host: host(Distro::Arch, vec![Gpu::Amd], false),
+            host: host(Distro::NixOs, vec![Gpu::Amd], false),
             compositor: Some("niri"),
             ui: Some(PathBuf::from("/usr/bin/nova-ui")),
             daemon: Daemon::Running { version: env!("CARGO_PKG_VERSION").into(), tray: vec![], ui: None },
@@ -457,7 +442,7 @@ mod tests {
     #[test]
     fn hyprland_that_wont_let_the_lock_screen_back_fails_while_the_lock_is_on() {
         let mut facts = healthy();
-        (facts.host.distro, facts.compositor, facts.lock_restore) = (Distro::NixOs, Some("Hyprland"), Some(Ok(false)));
+        (facts.compositor, facts.lock_restore) = (Some("Hyprland"), Some(Ok(false)));
         assert!(!rendered(&facts).contains("lock        "), "the lock is off: no line");
         facts.features = Ok(vec![feature("lock", FeatureStatus::Ready, &[])]);
         let text = rendered(&facts);
@@ -469,8 +454,6 @@ mod tests {
             "{text}"
         );
         assert!(text.contains(r#"add `require("/etc/xdg/nova/hyprland.lua")` to hyprland.lua"#), "{text}");
-        facts.host.distro = Distro::Arch;
-        assert!(rendered(&facts).contains("`nova setup` loads them"));
         facts.lock_restore = Some(Err("can't reach Hyprland".into()));
         assert!(
             rendered(&facts).contains("warn  lock        can't tell whether a lock screen that crashed can lock again")
@@ -485,7 +468,7 @@ mod tests {
         assert_eq!(
             rendered(&healthy()),
             format!(
-                "ok    system      Arch, AMD\n\
+                "ok    system      NixOS, AMD\n\
                  ok    compositor  niri\n\
                  ok    ui          /usr/bin/nova-ui\n\
                  ok    novad       running {version}\n\
@@ -504,6 +487,8 @@ mod tests {
             ("JetBrains Mono", "DejaVu Sans Mono".into()),
             ("Instrument Serif", "DejaVu Serif".into()),
         ]);
+        assert!(rendered(&facts).contains("`programs.nova.fonts.enable = true;`"), "{}", rendered(&facts));
+        facts.host.distro = Distro::Other("gentoo".into());
         assert!(
             rendered(&facts).contains(
                 "warn  fonts       JetBrains Mono (draws DejaVu Sans Mono), Instrument Serif (draws DejaVu Serif) \
@@ -512,8 +497,6 @@ mod tests {
             "{}",
             rendered(&facts)
         );
-        facts.host.distro = Distro::NixOs;
-        assert!(rendered(&facts).contains("`programs.nova.fonts.enable = true;`"), "{}", rendered(&facts));
         facts.fonts = Err("can't run fc-match: not found".into());
         assert!(
             rendered(&facts)
@@ -581,6 +564,7 @@ mod tests {
     #[test]
     fn missing_binaries_fail_per_feature() {
         let facts = Facts {
+            host: host(Distro::Other("gentoo".into()), vec![], false),
             features: Ok(vec![
                 feature("bar", FeatureStatus::Ready, &[]),
                 feature("recording", FeatureStatus::MissingDeps, &["gpu-screen-recorder|wf-recorder"]),
@@ -590,7 +574,7 @@ mod tests {
         let text = rendered(&facts);
         assert!(
             text.contains(
-                "FAIL  features    recording needs gpu-screen-recorder or wf-recorder; `nova setup` installs it"
+                "FAIL  features    recording needs gpu-screen-recorder or wf-recorder; install it so it's on PATH"
             ),
             "{text}"
         );
@@ -649,13 +633,10 @@ mod tests {
     }
 
     #[test]
-    fn no_compositor_and_unknown_distros_warn() {
+    fn no_compositor_warns_and_any_distro_is_fine() {
         let facts = Facts { compositor: None, host: host(Distro::Other("gentoo".into()), vec![], false), ..healthy() };
         let text = rendered(&facts);
-        assert!(
-            text.contains("warn  system      gentoo, no GPU found: `nova setup` can't install packages here"),
-            "{text}"
-        );
+        assert!(text.contains("ok    system      gentoo, no GPU found\n"), "{text}");
         assert!(text.contains("warn  compositor  neither niri nor Hyprland found"), "{text}");
     }
 
@@ -665,7 +646,7 @@ mod tests {
 
     #[test]
     fn settings_are_read_the_way_novad_reads_them() {
-        let root = FakeRoot::new("doctor-settings", "ID=arch\n", &[], false);
+        let root = FakeRoot::new("doctor-settings", "ID=nixos\n", &[], false);
         let config = root.0.join("config.toml");
         std::fs::write(&config, "[theme]\nname = \"nope\"\n").unwrap();
         let themes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../themes");

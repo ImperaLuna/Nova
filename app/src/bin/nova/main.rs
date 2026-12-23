@@ -3,7 +3,6 @@ mod doctor;
 mod host;
 mod lifecycle;
 mod login_apps;
-mod setup;
 mod statusline;
 mod systemd;
 
@@ -39,7 +38,6 @@ enum NovaCommand {
     ClaudeStatusline(statusline::StatuslineArgs),
     #[command(hide = true)]
     Daemon(Box<novad::Args>),
-    Setup(setup::SetupArgs),
     Doctor,
     Config(config::ConfigArgs),
     Completions {
@@ -65,7 +63,6 @@ fn main() -> ExitCode {
         Some(NovaCommand::Status { json }) => status::show(&socket, json),
         Some(NovaCommand::Logs(args)) => logs::run(&args, &socket),
         Some(NovaCommand::Doctor) => doctor::run(&socket),
-        Some(NovaCommand::Setup(args)) => setup::run(&args),
         Some(NovaCommand::Config(args)) => config::run(&args),
         Some(NovaCommand::Completions { shell }) => {
             clap_complete::generate(shell, &mut Cli::command(), "nova", &mut std::io::stdout());

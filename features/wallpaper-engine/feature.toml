@@ -9,12 +9,9 @@ daemon = "wallpaper-engine"
 
 # linux-wallpaperengine plays Wallpaper Engine's scenes and videos (web
 # wallpapers too, where it was built with them). Workshop items need
-# Wallpaper Engine bought on Steam; videos and simple scenes don't. Fedora
-# and Debian don't package it: build it from its repository and the feature
-# turns on.
+# Wallpaper Engine bought on Steam; videos and simple scenes don't.
 [variants.default]
 nix = ["linux-wallpaperengine"]
-arch = ["linux-wallpaperengine-git"]
 
 [check]
 binaries = ["linux-wallpaperengine"]

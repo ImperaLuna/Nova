@@ -1,6 +1,5 @@
 // Nova's niri rules (blur, xembedsniproxy's window),
-// written by `nova setup` to ~/.config/nova/niri.kdl (or linked there by the
-// home-manager module) and included from niri's config. A flake check runs
+// linked to ~/.config/nova/niri.kdl by the home-manager module and included from niri's config. A flake check runs
 // `niri validate` on it.
 //
 // niri blurs what nova-ui asks for (ext-background-effect), but by default

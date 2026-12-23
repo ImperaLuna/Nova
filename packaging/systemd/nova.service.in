@@ -2,7 +2,7 @@
 # the UI (`nova-ui`) as its child and restarts it when it crashes; systemd
 # restarts the daemon.
 #
-# Placeholders are filled at install time (the Nix package, `nova setup`):
+# The Nix package fills in:
 #   @nova@  absolute path of the nova binary
 #
 # niri and Hyprland with uwsm start graphical-session.target, which starts

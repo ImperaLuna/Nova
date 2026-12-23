@@ -5,15 +5,11 @@ default = true
 daemon = "bluetooth"
 
 # novad talks to BlueZ (bluetoothd) on the system bus and is its pairing
-# agent. The NixOS module turns on hardware.bluetooth; elsewhere enable
-# bluetooth.service. Without BlueZ running the tile says there's no
-# adapter. novad never runs bluetoothctl: it's checked for as the sign that
-# BlueZ is installed (Arch ships it in bluez-utils).
+# agent. The NixOS module turns on hardware.bluetooth. Without BlueZ
+# running the tile says there's no adapter. novad never runs bluetoothctl:
+# it's checked for as the sign that BlueZ is installed.
 [variants.default]
 nix = ["bluez"]
-arch = ["bluez", "bluez-utils"]
-fedora = ["bluez"]
-debian = ["bluez"]
 
 [check]
 binaries = ["bluetoothctl"]

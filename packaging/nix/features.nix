@@ -1,7 +1,6 @@
 # Nova's features as the Nix modules see them, from the same manifests
-# (features/<id>/feature.toml) that `nova setup` and novad read. Picking a
-# variant and deciding what's on follow nova-features (framework/features)
-# exactly, so the packages Nix installs are the ones novad checks for.
+# (features/<id>/feature.toml) that novad reads. Deciding what's on
+# follows nova-features (framework/features) exactly.
 { lib }:
 let
   dir = ../../features;
@@ -18,7 +17,7 @@ let
   isDefault = manifest: manifest.default or false;
 
   # The variant for `gpu` (null when unknown): the first one by name whose
-  # `when.gpu` is that GPU, else `default` (Manifest::variant_for).
+  # `when.gpu` is that GPU, else `default`.
   variantFor =
     manifest: gpu:
     let
@@ -30,7 +29,7 @@ let
     if matching != [ ] then variants.${lib.head matching} else variants.default or null;
 
   # nixpkgs attribute names the feature needs: its variant's `nix` list, else
-  # `default`'s (Manifest::packages).
+  # `default`'s.
   nixNames =
     manifest: gpu:
     let

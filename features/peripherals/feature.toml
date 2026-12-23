@@ -7,18 +7,13 @@ daemon = "peripherals"
 # novad reads UPower's daemon on the system bus (upowerd, which most
 # desktops already run; the NixOS module turns it on). HeadsetControl is
 # optional: novad runs it when it's on PATH, never links it (GPL-3), and
-# the feature works without it. Fedora and Debian don't all package it:
-# install it from its releases and novad picks it up.
+# the feature works without it.
 # Logitech devices on a receiver the kernel doesn't drive are read over
 # HID++, and Keychron keyboards over raw HID, which need the rules in
 # udev/ (70-nova-logitech-hidpp.rules, 70-nova-keychron-raw-hid.rules):
-# the NixOS module installs them; elsewhere copy them to
-# /etc/udev/rules.d and replug the receiver or dongle.
+# the NixOS module installs them.
 [variants.default]
 nix = ["upower", "headsetcontrol"]
-arch = ["upower", "headsetcontrol"]
-fedora = ["upower"]
-debian = ["upower"]
 
 # The upower command comes with upowerd's package everywhere.
 [check]

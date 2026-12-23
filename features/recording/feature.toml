@@ -10,13 +10,9 @@ daemon = "recording"
 [variants.nvidia]
 when = { gpu = "nvidia" }
 nix = ["gpu-screen-recorder"]
-arch = ["gpu-screen-recorder"]
 
 [variants.default]
 nix = ["wf-recorder"]
-arch = ["wf-recorder"]
-fedora = ["wf-recorder"]
-debian = ["wf-recorder"]
 
 [check]
 binaries = ["gpu-screen-recorder|wf-recorder"]

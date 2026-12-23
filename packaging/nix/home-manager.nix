@@ -80,7 +80,6 @@ in
         # Orders login apps (XDG autostart) after Nova, so they find its tray.
         "systemd/user/app-.service.d/nova.conf".source =
           "${cfg.package}/lib/systemd/user/app-.service.d/nova.conf";
-        # The same files `nova setup` writes on other distros.
         "nova/niri.kdl".source = ../compositor/niri.kdl;
         "nova/hyprland.conf".source = ../compositor/hyprland.conf;
         "nova/hyprland.lua".source = ../compositor/hyprland.lua;

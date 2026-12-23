@@ -129,7 +129,7 @@ in
       upower.enable = lib.mkIf (lib.elem "peripherals" on) (lib.mkDefault true);
 
       # Sound: novad follows PipeWire through the PulseAudio socket
-      # pipewire-pulse serves (pure Rust, so its static build stays), and
+      # pipewire-pulse serves, and
       # apps written for PulseAudio play through it too.
       pipewire.pulse.enable = lib.mkIf (lib.elem "sound" on && config.services.pipewire.enable) (
         lib.mkDefault true
