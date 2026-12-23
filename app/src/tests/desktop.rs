@@ -99,7 +99,8 @@ fn toggle_reaches_the_ui_once_it_listens() {
 
     let mut ui = novad.connect();
     ui.request(1, "subscribe", Some(json!({"topics": ["toggle"]})));
-    assert_eq!(cli.request(2, "toggle", Some(json!({"panel": "ai-usage"})))["result"], Value::Null);
+    let reply = cli.request(2, "toggle", Some(json!({"panel": "ai-usage"})));
+    assert!(reply.get("error").is_none(), "{reply}");
     assert_eq!(ui.next_event("toggle"), json!({"panel": "ai-usage"}), "no output without a compositor");
     assert!(cli.request(3, "toggle", Some(json!({"panel": "calculator"})))["error"].is_string());
 }
