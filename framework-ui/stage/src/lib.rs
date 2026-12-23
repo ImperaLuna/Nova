@@ -12,6 +12,7 @@ mod middle;
 mod overlaid;
 mod panel_window;
 mod registry;
+mod reopen;
 mod reveal;
 mod rules;
 mod satellites;

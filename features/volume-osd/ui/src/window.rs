@@ -85,13 +85,7 @@ impl CapsuleWindow {
                 }
             })
         });
-        match opened {
-            Ok(window) => Some(window),
-            Err(error) => {
-                eprintln!("ERROR nova-ui: can't open the volume capsule's window: {error:#}");
-                None
-            }
-        }
+        Stage::opened(opened, "volume capsule's window", cx)
     }
 
     fn follow(&mut self, capsule: Entity<Capsule>, cx: &mut Context<Self>) {

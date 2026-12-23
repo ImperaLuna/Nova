@@ -11,6 +11,9 @@ pub const LATE_FRAME_REFRESHES: f32 = 1.5;
 
 pub const FRAME_REPORT: Duration = Duration::from_secs(1);
 
+pub const REOPEN_FIRST: Duration = Duration::from_secs(1);
+pub const REOPEN_MAX: Duration = Duration::from_secs(5);
+
 pub const STAGE_NAMESPACE: &str = "nova-stage";
 pub const PANEL_NAMESPACE: &str = "nova-panel";
 pub const PANEL_WINDOW_PARKED: Pixels = px(1.0);

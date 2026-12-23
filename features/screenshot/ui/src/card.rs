@@ -105,13 +105,7 @@ impl CardWindow {
                 Self { screen, capture, sized: None, hovered: None, sent: None, frames, _followed: followed }
             })
         });
-        match opened {
-            Ok(window) => Some(window),
-            Err(error) => {
-                eprintln!("ERROR nova-ui: can't open the screenshot card's window: {error:#}");
-                None
-            }
-        }
+        Stage::opened(opened, "screenshot card's window", cx)
     }
 
     pub fn set_screen(&mut self, screen: &Screen, cx: &mut Context<Self>) {

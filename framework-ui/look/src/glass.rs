@@ -48,7 +48,7 @@ impl Glass {
     }
 
     // GPUI fades no shader with the element it is painted in, so the glass's own opacity comes with it:
-    // https://github.com/ImperaLuna/gpui/blob/5445e6348ff1a76dc67a043eef18b8e8d1af3692/crates/gpui/src/window.rs#L6123
+    // https://github.com/ImperaLuna/gpui/blob/6b741d233673a3e8e82038eaf3e8c3d5419afeb6/crates/gpui/src/window.rs#L6123
     pub fn over(mut self, behind: Option<Backdrop>, opacity: f32) -> Self {
         self.behind = behind.map(|behind| (behind, opacity.clamp(0.0, 1.0)));
         self

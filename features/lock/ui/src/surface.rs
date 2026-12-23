@@ -39,13 +39,7 @@ impl LockSurface {
                 Self { screen, lock, prompt, focus: cx.focus_handle(), frames, _followed: followed }
             })
         });
-        match opened {
-            Ok(window) => Some(window),
-            Err(error) => {
-                eprintln!("ERROR nova-ui: can't open the lock screen's window: {error:#}");
-                None
-            }
-        }
+        Stage::opened(opened, "lock screen's window", cx)
     }
 
     fn follow(&mut self, lock: Entity<LockScreen>, cx: &mut Context<Self>) {

@@ -29,8 +29,8 @@ let
   # app-ui/Cargo.lock. After changing a git dependency, set its hash to
   # `pkgs.lib.fakeHash` and copy the real one from the build error.
   outputHashes = {
-    "git+https://github.com/ImperaLuna/gpui?rev=5445e6348ff1a76dc67a043eef18b8e8d1af3692#5445e6348ff1a76dc67a043eef18b8e8d1af3692" =
-      "sha256-ij295FFzH4A8SDUWFpopSNMDRWvpatRAhyn3KW6bEp0=";
+    "git+https://github.com/ImperaLuna/gpui?rev=6b741d233673a3e8e82038eaf3e8c3d5419afeb6#6b741d233673a3e8e82038eaf3e8c3d5419afeb6" =
+      "sha256-IrhW0Y8+TNAHBvCR+z7bqX1SRBsrZCtXUsYXs9U+HRU=";
   };
 
   # What building GPUI needs.

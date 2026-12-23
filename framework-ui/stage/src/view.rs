@@ -13,7 +13,7 @@ use crate::scenes::Scenes;
 use crate::screens::{Screen, Screens};
 use crate::sleeping::Sleeping;
 use crate::slots::{HOST_BAR_CENTER, HOST_BAR_LEFT, HOST_BAR_RIGHT, HOST_STAGE_PANELS, Slots};
-use crate::stage::{self, Panels};
+use crate::stage::{self, Panels, Stage};
 use crate::tokens::STAGE_NAMESPACE;
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, Pixels, SharedString, Size,
@@ -194,7 +194,7 @@ fn observers(shared: &Shared, window: &mut Window, cx: &mut Context<StageView>) 
     ]
 }
 
-pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<WindowHandle<StageView>> {
+pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> gpui::Result<WindowHandle<StageView>> {
     let log_frames = shared.log_frames;
     let height = stage_height([]);
     let mut shell = ShellWindow::new(screen.id, size(screen.size.width, height));
@@ -207,7 +207,7 @@ pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<Win
         beside: beside.clone(),
         darkness: behind.darkness.clone(),
     };
-    let panel_window = panel_window::open(screen, shared_beside, log_frames, cx);
+    let panel_window = panel_window::open(screen, shared_beside, log_frames, cx)?;
     let (screen, shared) = (screen.clone(), shared.clone());
     let opened = cx.open_window_sync(shell.options(), move |window, cx| {
         cx.new(|cx| {
@@ -230,7 +230,7 @@ pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<Win
                 height: Rc::new(Cell::new(height)),
                 held: Held::default(),
                 layer_asked_on_screen: false,
-                panel_window,
+                panel_window: Some(panel_window),
                 panel_window_due: false,
                 beside_held: Hold::default(),
                 beside,
@@ -256,18 +256,15 @@ pub(crate) fn open(screen: &Screen, shared: &Shared, cx: &mut App) -> Option<Win
     });
     match opened {
         Ok(window) => {
-            if let (Some(beside), Ok(stage)) = (panel_window, window.update(cx, |_, _, cx| cx.weak_entity())) {
-                let _ = beside.update(cx, |beside, _, _| beside.set_stage(stage));
+            if let Ok(stage) = window.update(cx, |_, _, cx| cx.weak_entity()) {
+                let _ = panel_window.update(cx, |beside, _, _| beside.set_stage(stage));
                 let _ = window.update(cx, |stage, _, cx| stage.panel_window_changed(cx));
             }
-            Some(window)
+            Ok(window)
         }
         Err(error) => {
-            eprintln!("ERROR nova-ui: can't open the stage: {error:#}");
-            if let Some(beside) = panel_window {
-                satellites::close(beside.into(), cx);
-            }
-            None
+            satellites::close(panel_window.into(), cx);
+            Err(error)
         }
     }
 }
@@ -501,6 +498,7 @@ impl StageView {
             cx.defer(move |cx| {
                 let shared = panel_window::Shared { stage: stage.clone(), panels, beside, darkness };
                 let opened = panel_window::open(&screen, shared, frames, cx);
+                let opened = Stage::opened(opened, "window for panels off the strip", cx);
                 let kept =
                     stage.update(cx, |stage, cx| stage.panel_window_opened(opened, &screen, cx)).unwrap_or(false);
                 if let Some(window) = opened.filter(|_| !kept) {
@@ -619,6 +617,7 @@ impl StageView {
             return;
         };
         if screen == self.screen {
+            self.open_what_is_missing(window, cx);
             return;
         }
         self.screen = screen;
@@ -628,16 +627,20 @@ impl StageView {
         if let Some(beside) = self.panel_window {
             let _ = beside.update(cx, |beside, _, cx| beside.set_screen(screen_size, cx));
         }
-        if self.catching {
-            self.catch_once_settled(window, cx);
-        }
-        self.keep_bar_room(cx);
-        self.keep_panel_window(cx);
+        self.open_what_is_missing(window, cx);
         self.look_behind(window, cx);
         if self.frames.is_some() {
             self.frames = Some(FrameLog::new(self.screen.name.to_string(), self.screen.refresh, Instant::now()));
         }
         cx.notify();
+    }
+
+    fn open_what_is_missing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.catching && self.catcher.is_none() {
+            self.catch_once_settled(window, cx);
+        }
+        self.keep_bar_room(cx);
+        self.keep_panel_window(cx);
     }
 
     pub fn leave(&mut self, cx: &mut App) {

@@ -227,13 +227,7 @@ impl PairingWindow {
                 }
             })
         });
-        match opened {
-            Ok(window) => Some(window),
-            Err(error) => {
-                eprintln!("ERROR nova-ui: can't open the Bluetooth pairing window: {error:#}");
-                None
-            }
-        }
+        Stage::opened(opened, "Bluetooth pairing window", cx)
     }
 
     fn follow(&mut self, pairing: Entity<Pairing>, cx: &mut Context<Self>) {

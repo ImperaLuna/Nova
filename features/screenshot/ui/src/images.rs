@@ -3,7 +3,7 @@ use image::{Frame, RgbaImage};
 use std::path::Path;
 use std::sync::Arc;
 
-// GPUI keeps an `img(path)` image for good, and novad writes each capture of a screen to the same path: https://github.com/ImperaLuna/gpui/blob/5445e6348ff1a76dc67a043eef18b8e8d1af3692/crates/gpui/src/app.rs#L3468
+// GPUI keeps an `img(path)` image for good, and novad writes each capture of a screen to the same path: https://github.com/ImperaLuna/gpui/blob/6b741d233673a3e8e82038eaf3e8c3d5419afeb6/crates/gpui/src/app.rs#L3468
 pub fn frame(path: &Path) -> Result<Arc<RenderImage>, String> {
     let image = image::open(path).map_err(|error| format!("can't read {}: {error}", path.display()))?;
     Ok(render(image.into_rgba8()))

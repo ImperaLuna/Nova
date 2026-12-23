@@ -70,13 +70,7 @@ impl PopupWindow {
                 }
             })
         });
-        match opened {
-            Ok(window) => Some(window),
-            Err(error) => {
-                eprintln!("ERROR nova-ui: can't open the notifications' window: {error:#}");
-                None
-            }
-        }
+        Stage::opened(opened, "notifications' window", cx)
     }
 
     fn follow(&mut self, popups: Entity<Popups>, cx: &mut Context<Self>) {

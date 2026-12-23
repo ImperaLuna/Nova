@@ -45,7 +45,7 @@ impl ShellWindow {
             is_minimizable: false,
             app_id: Some(APP_ID.into()),
             // GPUI caps a window without focus at 30 frames a second, and a shell surface never has an app's focus:
-            // https://github.com/ImperaLuna/gpui/blob/5445e6348ff1a76dc67a043eef18b8e8d1af3692/crates/gpui/src/platform.rs#L3093
+            // https://github.com/ImperaLuna/gpui/blob/6b741d233673a3e8e82038eaf3e8c3d5419afeb6/crates/gpui/src/platform.rs#L3093
             inactive_frame_interval: None,
             window_background: WindowBackgroundAppearance::Blurred,
             kind: WindowKind::LayerShell(LayerShellOptions {

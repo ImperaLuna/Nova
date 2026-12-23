@@ -2,6 +2,7 @@ use crate::covers::Covers;
 use crate::kept::Kept;
 use crate::overlaid::{self, Shades};
 use crate::registry;
+use crate::reopen::Reopen;
 use crate::rules::{OpenPanels, PanelRules};
 use crate::scenes::Scenes;
 use crate::screens::{Screen, Screens};
@@ -19,6 +20,7 @@ use nova_look::{Backdrop, Shape};
 use nova_screen_copy::{Copier, Problem, SmallCopy, follow_power};
 use std::any::Any;
 use std::collections::HashMap;
+use std::time::Instant;
 
 #[derive(Debug, Default)]
 pub struct StageOptions {
@@ -102,6 +104,7 @@ struct StageState {
     sleeping: Entity<Sleeping>,
     log_frames: bool,
     windows: Vec<(DisplayId, WindowHandle<StageView>)>,
+    reopen: Reopen,
     overlays: Kept<Box<dyn Any>>,
     _observers: Vec<Subscription>,
 }
@@ -132,6 +135,7 @@ impl Stage {
             sleeping,
             log_frames: options.log_frames,
             windows: Vec::new(),
+            reopen: Reopen::default(),
             overlays: Kept::default(),
             _observers: observers,
         });
@@ -293,6 +297,21 @@ impl Stage {
         cx.try_global::<StageState>().map(|state| state.screens.clone())
     }
 
+    pub fn opened<V>(
+        window: gpui::Result<WindowHandle<V>>,
+        name: impl Into<SharedString>,
+        cx: &mut App,
+    ) -> Option<WindowHandle<V>> {
+        window
+            .inspect_err(|error| {
+                let name = name.into();
+                if open_again_later(name.clone(), cx) {
+                    eprintln!("ERROR nova-ui: can't open the {name}, trying until it opens: {error:#}");
+                }
+            })
+            .ok()
+    }
+
     pub fn slots(cx: &App) -> Option<Entity<Slots>> {
         cx.try_global::<StageState>().map(|state| state.slots.clone())
     }
@@ -376,8 +395,9 @@ fn sync_windows(cx: &mut App) {
         if windows.iter().any(|(open, _)| *open == screen.id) {
             continue;
         }
-        eprintln!("INFO nova-ui: stage on screen {} ({:?})", screen.name, screen.size);
-        if let Some(window) = view::open(screen, &shared, cx) {
+        let opened = view::open(screen, &shared, cx);
+        if let Some(window) = Stage::opened(opened, format!("stage on {}", screen.name), cx) {
+            eprintln!("INFO nova-ui: stage on screen {} ({:?})", screen.name, screen.size);
             windows.push((screen.id, window));
         }
     }
@@ -388,6 +408,24 @@ fn sync_windows(cx: &mut App) {
             cx.notify();
         }
     });
+}
+
+fn open_again_later(window: SharedString, cx: &mut App) -> bool {
+    if !cx.has_global::<StageState>() {
+        return true;
+    }
+    let now = Instant::now();
+    let reopen = &mut cx.global_mut::<StageState>().reopen;
+    let news = reopen.is_news(window, now);
+    if let Some(wait) = reopen.next_try(now) {
+        let screens = cx.global::<StageState>().screens.clone();
+        let waking = cx.spawn(async move |cx| {
+            cx.background_executor().timer(wait).await;
+            screens.update(cx, |_, cx| cx.notify());
+        });
+        cx.global_mut::<StageState>().reopen.wake_with(waking);
+    }
+    news
 }
 
 fn sync_overlays(cx: &mut App) {

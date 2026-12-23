@@ -42,10 +42,9 @@ pub(crate) fn open_catcher(
     shell.anchor = Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
     shell.namespace = CATCHER_NAMESPACE;
     let size = screen.size;
-    opened(
-        cx.open_window_sync(shell.options(), move |_, cx| cx.new(|_| Catcher { screen: size, stage_height, beside })),
-        "click catcher",
-    )
+    let opened =
+        cx.open_window_sync(shell.options(), move |_, cx| cx.new(|_| Catcher { screen: size, stage_height, beside }));
+    Stage::opened(opened, "click catcher", cx).map(Into::into)
 }
 
 struct BarRoom;
@@ -66,7 +65,8 @@ pub(crate) fn open_bar_room(screen: &Screen, kept: bool, cx: &mut App) -> Option
     let mut shell = ShellWindow::new(screen.id, size(screen.size.width, BAR_ROOM_HEIGHT));
     shell.exclusive_zone = kept_room(kept);
     shell.namespace = BAR_ROOM_NAMESPACE;
-    opened(cx.open_window_sync(shell.options(), |_, cx| cx.new(|_| BarRoom)), "bar's room")
+    let opened = cx.open_window_sync(shell.options(), |_, cx| cx.new(|_| BarRoom));
+    Stage::opened(opened, "bar's room", cx).map(Into::into)
 }
 
 pub(crate) fn keep_bar_room(room: AnyWindowHandle, kept: bool, cx: &mut App) {
@@ -74,16 +74,6 @@ pub(crate) fn keep_bar_room(room: AnyWindowHandle, kept: bool, cx: &mut App) {
         window.set_exclusive_zone(kept_room(kept));
         window.refresh();
     });
-}
-
-fn opened<V: 'static>(window: gpui::Result<gpui::WindowHandle<V>>, what: &str) -> Option<AnyWindowHandle> {
-    match window {
-        Ok(window) => Some(window.into()),
-        Err(error) => {
-            eprintln!("ERROR nova-ui: can't open the {what}: {error:#}");
-            None
-        }
-    }
 }
 
 pub(crate) fn close(window: AnyWindowHandle, cx: &mut App) {
