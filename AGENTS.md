@@ -721,3 +721,4 @@ For the agent that reviews a pull request.
 - Don't flag setups a supported Wayland session can't have (no
   `~/.config`, no `$XDG_RUNTIME_DIR`), what `just check` already enforces,
   or ratios derived from tokens.
+
