@@ -61,8 +61,7 @@ impl Shared {
                 }
                 let mut command = Command::new(PROGRAM);
                 command.env("PATH", path_var);
-                child::watch(&mut command, child::WhenNovadDies::Ask, move |gone| _ = exited.send(gone))
-                    .inspect(|pid| *child = Some(*pid))
+                child::watch(&mut command, move |gone| _ = exited.send(gone)).inspect(|pid| *child = Some(*pid))
             };
             let outcome = match spawned {
                 Ok(pid) => {

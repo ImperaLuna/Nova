@@ -18,17 +18,8 @@ pub fn run(args: &WallpaperArgs, socket: &Path) -> Result<(), String> {
         print!("{}", describe(&wallpapers));
         return Ok(());
     };
-    let path = match workshop_id(file) {
-        Some(id) => id.to_owned(),
-        None => absolute(file)?,
-    };
-    client.request(Command::SetWallpaper { path, output: args.output.clone() })?;
+    client.request(Command::SetWallpaper { path: absolute(file)?, output: args.output.clone() })?;
     Ok(())
-}
-
-fn workshop_id(file: &Path) -> Option<&str> {
-    let text = file.to_str()?;
-    (nova_wallpaper_api::is_workshop_id(text) && !file.exists()).then_some(text)
 }
 
 fn absolute(file: &Path) -> Result<String, String> {

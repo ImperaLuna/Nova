@@ -1570,7 +1570,6 @@ dependencies = [
  "nova-base",
  "nova-carrier",
  "nova-hub",
- "nova-inotify",
  "nova-log",
  "nova-modules",
  "nova-paths",
