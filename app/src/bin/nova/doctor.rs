@@ -2,7 +2,7 @@ use crate::host::{Distro, Host};
 use crate::login_apps::{self, AUTOSTART_DIR, StartupCommand};
 use nova_cli::client::{Client, RESTART_COMMAND, Unreachable};
 use nova_daemon_info::{FeatureState, FeatureStatus, UiState, UiStatus};
-use nova_desktop_info::HYPRLAND_LOCK_RESTORE;
+use nova_desktop_info::{HYPRLAND_LOCK_RESTORE, HYPRLAND_LOCK_RESTORE_LINE};
 use nova_features::Gpu;
 use nova_tray_api::TrayItem;
 use novad::checks;
@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-const NIXOS_HYPRLAND_RULES: &str = "/etc/xdg/nova/hyprland.lua";
 const FC_MATCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -342,8 +341,7 @@ fn lock_restore_line(facts: &Facts) -> Option<Line> {
             "lock",
             format!(
                 "{compositor}'s {HYPRLAND_LOCK_RESTORE} is off, so a lock screen that crashes leaves you locked out until a \
-                 TTY; Nova's Hyprland rules turn it on, and Nova's home-manager module loads them, or with its NixOS \
-                 module add `require(\"{NIXOS_HYPRLAND_RULES}\")` to hyprland.lua"
+                 TTY; add `{HYPRLAND_LOCK_RESTORE_LINE}` to hyprland.lua"
             ),
         )),
     }
@@ -453,7 +451,10 @@ mod tests {
             ),
             "{text}"
         );
-        assert!(text.contains(r#"add `require("/etc/xdg/nova/hyprland.lua")` to hyprland.lua"#), "{text}");
+        assert!(
+            text.contains("add `hl.config({ misc = { allow_session_lock_restore = true } })` to hyprland.lua"),
+            "{text}"
+        );
         facts.lock_restore = Some(Err("can't reach Hyprland".into()));
         assert!(
             rendered(&facts).contains("warn  lock        can't tell whether a lock screen that crashed can lock again")
