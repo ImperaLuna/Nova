@@ -42,3 +42,5 @@ workspace = true
 [dev-dependencies]
 # The sample (examples/sample.rs) starts GPUI the way nova-ui does.
 gpui_platform.workspace = true
+# The namespace the rule novad sets on Nova's surfaces matches (window.rs).
+nova-desktop-info.workspace = true

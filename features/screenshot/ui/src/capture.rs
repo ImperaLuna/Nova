@@ -1,20 +1,23 @@
 mod record;
+mod select;
 
 use crate::card::CardWindow;
 use crate::images;
 use crate::marks::MarksWindow;
 use crate::pick::Countdown;
 use crate::picker::PickerWindow;
+use crate::selection::Selection;
 use crate::tokens::{CARD_TIME, CARD_WIDTH, COUNTDOWN_TICK, FAILED_CARD_TIME, THUMB_HEIGHT};
-use gpui::{App, AppContext, Context, DisplayId, Entity, RenderImage, Size, Subscription, Task, WindowHandle, size};
+use gpui::{
+    App, AppContext, Bounds, Context, DisplayId, Entity, Pixels, RenderImage, Size, Subscription, Task, WindowHandle,
+    size,
+};
 use nova_daemon_info::{Event as FeaturesEvent, FeatureState, FeatureStatus, topics};
 use nova_desktop_info::{Desktop, Event as DesktopEvent};
 use nova_look::motion::Eased;
 use nova_look::tokens::{DURATION_PANEL, GAP, PAD};
 use nova_recording_api::{ActiveRecording, LayoutRect, SavedRecording};
-use nova_screenshot_api::{
-    CaptureFrame, CaptureMode, Command, Event, PixelRect, SavedScreenshot, ScreenshotAction, TOPIC,
-};
+use nova_screenshot_api::{CaptureFrame, CaptureMode, Command, Event, SavedScreenshot, ScreenshotAction, TOPIC};
 use nova_stage::{Screen, Stage};
 use nova_ui_client::{Daemon, Live};
 use std::path::PathBuf;
@@ -112,6 +115,7 @@ pub struct Capture {
     next_mode: Option<CaptureMode>,
     ready: Ready,
     record: record::Record,
+    pub selection: Entity<Selection>,
     card: Option<Card>,
     ticking: bool,
     windows: Vec<(DisplayId, Windows)>,
@@ -166,6 +170,7 @@ impl Capture {
             if let Some(screens) = Stage::screens(cx) {
                 followed.push(cx.observe(&screens, |capture: &mut Self, _, cx| {
                     capture.failed.clear();
+                    capture.select(cx, Selection::drop_region);
                     capture.sync_windows(cx);
                 }));
             }
@@ -178,6 +183,7 @@ impl Capture {
                 next_mode: None,
                 ready: Ready { screenshot: true, recording: true },
                 record: record::Record::default(),
+                selection: cx.new(|_| Selection::default()),
                 card: None,
                 ticking: false,
                 windows: Vec::new(),
@@ -291,6 +297,9 @@ impl Capture {
     fn forget_frames(&mut self, cx: &mut Context<Self>) {
         self.saving = false;
         self.switched = false;
+        if !self.record.picking {
+            self.reset_selection(cx);
+        }
         if let Some(frames) = self.frames.take() {
             drop_images(frames.into_iter().map(|frame| frame.image), cx);
         }
@@ -328,31 +337,28 @@ impl Capture {
         })
     }
 
-    pub fn frame_for(&self, output: &str) -> Option<&Frame> {
+    fn frame_for(&self, output: &str) -> Option<&Frame> {
         if self.saving {
             return None;
         }
         self.frames.as_ref()?.iter().find(|frame| frame.output == output)
     }
 
-    pub fn picking_mode(&self) -> CaptureMode {
-        self.mode
-    }
-
     pub fn set_mode(&mut self, mode: CaptureMode, cx: &mut Context<Self>) {
         if mode != self.mode {
             self.mode = mode;
+            self.select(cx, Selection::drop_region);
             cx.notify();
         }
     }
 
-    pub fn save(&mut self, output: &str, rect: PixelRect, cx: &mut Context<Self>) {
-        if self.saving || rect.width == 0 || rect.height == 0 {
-            return;
-        }
+    fn save(&mut self, region: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let region = self.saved_region(region, cx).filter(|region| region.width > 0 && region.height > 0);
+        let Some(region) = region.filter(|_| !self.saving) else { return };
         self.saving = true;
+        self.reset_selection(cx);
         cx.notify();
-        let answer = Daemon::call::<()>(Command::SaveCapture { output: output.into(), rect }, cx);
+        let answer = Daemon::call::<()>(Command::SaveCapture { region }, cx);
         self._saving = Some(cx.spawn(async move |capture, cx| {
             if let Err(error) = answer.await {
                 eprintln!("WARN nova-ui: saving the screenshot failed: {error}");

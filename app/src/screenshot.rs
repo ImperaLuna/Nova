@@ -2,7 +2,7 @@ use crate::Daemon;
 use nova_base::lock;
 use nova_carrier::Outcome;
 use nova_hub::ClientId;
-use nova_screenshot_api::{CaptureMode, Command, PixelRect};
+use nova_screenshot_api::{CaptureMode, CaptureRegion, Command};
 use nova_socket::{Answer, Caller, done};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ impl std::ops::Deref for Screenshots {
 pub fn answer(daemon: &Daemon, _: &Caller, command: &Command) -> Answer {
     match command {
         Command::Screenshot { mode } => screenshot(daemon, *mode),
-        Command::SaveCapture { output, rect } => save_capture(daemon, output.clone(), *rect),
+        Command::SaveCapture { region } => save_capture(daemon, region.clone()),
         Command::CancelCapture => {
             screenshots(daemon).cancel();
             Answer::Now(done(Ok(())))
@@ -66,13 +66,13 @@ fn screenshot(daemon: &Daemon, mode: CaptureMode) -> Answer {
     })
 }
 
-fn save_capture(daemon: &Daemon, output: String, rect: PixelRect) -> Answer {
+fn save_capture(daemon: &Daemon, region: CaptureRegion) -> Answer {
     if let Err(e) = require_feature(daemon) {
         return Answer::Now(Outcome::Error(e));
     }
     let screenshots = screenshots(daemon);
     let folder = lock(&daemon.settings).screenshot_folder();
-    Answer::later(move || done(folder.and_then(|folder| screenshots.save_region(&output, rect, &folder))))
+    Answer::later(move || done(folder.and_then(|folder| screenshots.save_region(&region, &folder))))
 }
 
 impl nova_modules::Module for Screenshots {

@@ -3317,6 +3317,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "nova-desktop-info",
  "nova-theme-info",
  "serde",
  "toml 0.8.23",

@@ -11,7 +11,7 @@ use nova_media_api::Command as MediaCommand;
 use nova_notifications_api::Command as NotificationCommand;
 use nova_power_api::{PowerAction, PowerMenu, PowerOption};
 use nova_recording_api::{ActiveRecording, LayoutRect, RecordAudio, SavedRecording};
-use nova_screenshot_api::{CaptureFrame, CaptureMode, PixelRect, SavedScreenshot, ScreenshotAction};
+use nova_screenshot_api::{CaptureFrame, CaptureMode, CaptureRegion, PlacedFrame, SavedScreenshot, ScreenshotAction};
 use nova_theme_info::Theme;
 use nova_theme_info::{Color, Palette, ThemeMode};
 use nova_volume_osd_api::VolumeKey;
@@ -206,8 +206,14 @@ fn screenshot_lines() -> Vec<serde_json::Result<String>> {
         encode(nova_carrier::Request {
             id: Some(32),
             command: nova_screenshot_api::Command::SaveCapture {
-                output: "DP-1".into(),
-                rect: PixelRect { x: 1460, y: 150, width: 960, height: 560 },
+                region: CaptureRegion {
+                    width: 1500,
+                    height: 700,
+                    frames: vec![
+                        PlacedFrame { output: "DP-1".into(), x: -2500, y: -150, width: 3200, height: 1800 },
+                        PlacedFrame { output: "DP-2".into(), x: 700, y: -150, width: 3840, height: 2160 },
+                    ],
+                },
             },
         }),
         encode(nova_carrier::Request { id: Some(33), command: nova_screenshot_api::Command::CancelCapture }),

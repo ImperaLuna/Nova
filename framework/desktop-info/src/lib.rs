@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 pub const TOPIC: Topic = Topic::named("compositor");
 /// The name of the event that carries it.
 pub const EVENT: &str = "compositor";
+/// What the namespace of every layer surface Nova opens starts with. Named
+/// here so the UI's windows and the rule novad sets on them agree.
+pub const NAMESPACE_PREFIX: &str = "nova-";
 /// Hyprland's setting that lets a lock screen that restarted take over the
 /// session lock its crashed one held. Off unless the user's config turns it
 /// on. Named here so novad's check, `nova doctor` and the lock screen's log

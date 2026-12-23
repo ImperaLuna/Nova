@@ -5,6 +5,7 @@ mod marks;
 mod pick;
 mod picker;
 mod pill;
+mod selection;
 mod tokens;
 mod toolbar;
 

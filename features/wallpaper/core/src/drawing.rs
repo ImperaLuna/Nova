@@ -12,27 +12,33 @@ pub(crate) struct Awww {
     pub(crate) start_at: Option<Instant>,
     pub(crate) resend: Backoff,
     pub(crate) resend_at: Option<Instant>,
-    pub(crate) starts: u64,
-    pub(crate) sizes: BTreeMap<String, (u32, u32)>,
 }
 
-#[derive(Default)]
-pub(crate) struct EngineRun {
-    pub(crate) shown: Option<BTreeMap<String, PathBuf>>,
-    pub(crate) restarts: Restarts,
-    pub(crate) start_at: Option<Instant>,
-    pub(crate) above: u64,
-    pub(crate) frame: Option<Frame>,
-}
-
-pub(crate) struct Frame {
-    pub(crate) screens: BTreeMap<String, PathBuf>,
-    pub(crate) until: Instant,
+pub(crate) fn images(choice: &Choice, outputs: &Outputs, logger: &Logger) -> Choice<PathBuf> {
+    let sources: BTreeSet<&Source> = choice.all().collect();
+    let readable: BTreeMap<&Source, PathBuf> = sources
+        .into_iter()
+        .filter_map(|source| match source.image() {
+            Ok(path) => Some((source, path)),
+            Err(problem) => {
+                logger.warn(LOG_SOURCE, &problem.to_string());
+                None
+            }
+        })
+        .collect();
+    let image = |source: &Source| readable.get(source).cloned();
+    let each = |outputs: &BTreeMap<String, Source>| {
+        outputs.iter().filter_map(|(name, source)| Some((name.clone(), image(source)?))).collect()
+    };
+    match outputs {
+        Outputs::Unknown => Choice::default(),
+        Outputs::Known(names) => Choice { path: None, outputs: each(&choice.per_output(names)) },
+        Outputs::Unfollowed => Choice { path: choice.path.as_ref().and_then(image), outputs: each(&choice.outputs) },
+    }
 }
 
 pub(crate) fn show(wanted: &Choice<PathBuf>, outputs: &Outputs, shown: &mut Shown, drive: Drive) -> bool {
-    let Drive { logger, stopped, .. } = drive;
-    let path_var = drive.places.path_var.as_str();
+    let Drive { path_var, logger, stopped } = drive;
     match outputs {
         Outputs::Unknown => true,
         Outputs::Known(names) => {
@@ -83,54 +89,6 @@ pub(crate) fn query(path_var: &str) -> std::io::Result<std::process::Output> {
     let mut query = awww(path_var);
     query.args(["query", "--namespace", NAMESPACE]);
     child::output_within(query, QUERY_TIMEOUT)
-}
-
-pub(crate) fn query_sizes(path_var: &str) -> Option<BTreeMap<String, (u32, u32)>> {
-    let output = query(path_var).ok().filter(|output| output.status.success())?;
-    Some(sizes(&String::from_utf8_lossy(&output.stdout)))
-}
-
-pub(crate) fn sizes(answer: &str) -> BTreeMap<String, (u32, u32)> {
-    let size = |line: &str| {
-        let (front, back) = line.split_once(", scale: ")?;
-        let scale: f64 = back.split(',').next()?.trim().parse().ok()?;
-        let (front, dim) = front.rsplit_once(": ")?;
-        let name = front.rsplit_once(": ").map_or(front, |(_, name)| name);
-        let (width, height) = dim.split_once('x')?;
-        let pixels = |length: &str| Some((f64::from(length.parse::<u32>().ok()?) * scale).round() as u32);
-        Some((name.to_owned(), (pixels(width)?, pixels(height)?))).filter(|(_, (width, height))| width * height > 0)
-    };
-    answer.lines().filter_map(size).collect()
-}
-
-pub(crate) fn keep_stills(engine: &mut EngineRun, written: bool, sizes: &BTreeMap<String, (u32, u32)>, drive: Drive) {
-    let Drive { places, logger, stopped } = drive;
-    let Some(frame) = engine.frame.as_ref() else {
-        return;
-    };
-    let file = engine::frame_file(&places.engine);
-    let saved = match written {
-        false => Err(engine::Unsaved::NotYet),
-        true => match std::fs::read(&file) {
-            Ok(bytes) => engine::save_stills(&bytes, &frame.screens, sizes, &places.engine, stopped),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(engine::Unsaved::NotYet),
-            Err(e) => Err(engine::Unsaved::Never(format!("can't read {}: {e}", file.display()))),
-        },
-    };
-    let why = match saved {
-        Err(engine::Unsaved::NotYet) if Instant::now() < frame.until => return,
-        Ok(()) => None,
-        Err(engine::Unsaved::NotYet) => Some("it didn't write one".to_owned()),
-        Err(engine::Unsaved::Never(why)) => Some(why),
-    };
-    match why {
-        None => logger.log(LogLevel::Debug, LOG_SOURCE, "kept stills of the engine's frame"),
-        Some(why) => logger.info(LOG_SOURCE, &format!("no stills from the engine's frame: {why}")),
-    }
-    engine.frame = None;
-    if !stopped() {
-        let _ = std::fs::remove_file(&file);
-    }
 }
 
 pub(crate) fn send_image(path: &Path, outputs: Option<&[String]>, path_var: &str) -> Result<(), String> {

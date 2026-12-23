@@ -10,8 +10,9 @@ fn screenshots_need_their_feature_but_cancelling_doesnt() {
         let reply = cli.request(id, "screenshot", Some(json!({"mode": mode})));
         assert!(reply["error"].as_str().unwrap().contains("screenshot feature isn't ready"), "{reply}");
     }
-    let rect = json!({"output": "DP-1", "rect": {"x": 0, "y": 0, "width": 1, "height": 1}});
-    assert!(cli.request(3, "save_capture", Some(rect))["error"].is_string());
+    let region = json!({"region": {"width": 1, "height": 1, "frames": []}});
+    let reply = cli.request(3, "save_capture", Some(region));
+    assert!(reply["error"].as_str().unwrap().contains("screenshot feature isn't ready"), "{reply}");
     assert_eq!(cli.request(4, "cancel_capture", None)["result"], Value::Null);
 }
 

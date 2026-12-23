@@ -1,9 +1,11 @@
+mod join;
+
 use nova_base::files::rename_new;
 use nova_base::lock;
 use nova_hub::{ClientId, Hub};
 use nova_log::Logger;
 use nova_process::child;
-use nova_screenshot_api::{CaptureFrame, Event, PixelRect, SavedScreenshot, ScreenshotAction};
+use nova_screenshot_api::{CaptureFrame, CaptureRegion, Event, SavedScreenshot, ScreenshotAction};
 use serde::Deserialize;
 use std::collections::VecDeque;
 use std::os::unix::fs::DirBuilderExt;
@@ -98,12 +100,9 @@ impl Screenshots {
         self.keep(&mut state, &image, folder)
     }
 
-    pub fn save_region(&self, output: &str, rect: PixelRect, folder: &Path) -> Result<(), String> {
+    pub fn save_region(&self, region: &CaptureRegion, folder: &Path) -> Result<(), String> {
         let mut state = lock(&self.state);
-        let frames = state.frames.as_ref().ok_or("no region is being picked")?;
-        let frame =
-            frames.iter().find(|frame| frame.output == output).ok_or_else(|| format!("{output:?} wasn't captured"))?;
-        let image = Image::from_ppm(&read(Path::new(&frame.path))?)?.crop(rect)?;
+        let image = joined(state.frames.as_ref().ok_or("no region is being picked")?, region)?;
         let path = write(&image, folder)?;
         self.end_capture(&mut state);
         self.announce(&mut state, &path, &image)
@@ -281,6 +280,21 @@ fn remove_frames(frames: &[CaptureFrame]) {
     }
 }
 
+fn joined(frames: &[CaptureFrame], region: &CaptureRegion) -> Result<Image, String> {
+    if region.frames.len() > frames.len() {
+        return Err(format!("{} frames are placed, but {} were captured", region.frames.len(), frames.len()));
+    }
+    let mut image = Image::black(region)?;
+    let mut drawn = false;
+    for placed in &region.frames {
+        let output = &placed.output;
+        let frame =
+            frames.iter().find(|frame| frame.output == *output).ok_or_else(|| format!("{output:?} wasn't captured"))?;
+        drawn |= image.draw(&Image::from_ppm(&read(Path::new(&frame.path))?)?, placed);
+    }
+    drawn.then_some(image).ok_or_else(|| "the region isn't on any captured screen".into())
+}
+
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("can't read {}: {e}", path.display()))
 }
@@ -320,23 +334,6 @@ impl Image {
         let size = width as usize * height as usize * RGB;
         let rgb = ppm.get(at..at + size).ok_or_else(|| format!("the {width}x{height} frame is cut short"))?;
         Ok(Self { width, height, rgb: rgb.to_vec() })
-    }
-
-    fn crop(&self, rect: PixelRect) -> Result<Self, String> {
-        let left = rect.x.min(self.width);
-        let top = rect.y.min(self.height);
-        let width = rect.width.min(self.width - left);
-        let height = rect.height.min(self.height - top);
-        if width == 0 || height == 0 {
-            return Err(format!("the region {rect:?} isn't on the {}x{} frame", self.width, self.height));
-        }
-        let row_bytes = width as usize * RGB;
-        let mut rgb = Vec::with_capacity(row_bytes * height as usize);
-        for row in top..top + height {
-            let start = (row as usize * self.width as usize + left as usize) * RGB;
-            rgb.extend_from_slice(&self.rgb[start..start + row_bytes]);
-        }
-        Ok(Self { width, height, rgb })
     }
 
     fn to_png(&self) -> Result<Vec<u8>, String> {
@@ -392,6 +389,7 @@ mod tests {
     use super::*;
     use nova_carrier::log::LogLevel;
     use nova_hub::{ClientQueue, Outgoing};
+    use nova_screenshot_api::PlacedFrame;
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixStream;
     use std::sync::mpsc::Receiver;
@@ -487,6 +485,17 @@ mod tests {
         vec!["DP-1".into(), "HDMI-A-1".into()]
     }
 
+    fn region(output: &str, x: u32, y: u32, width: u32, height: u32) -> CaptureRegion {
+        let frame = PlacedFrame {
+            output: output.into(),
+            x: -(x as i32),
+            y: -(y as i32),
+            width: FRAME_WIDTH,
+            height: FRAME_HEIGHT,
+        };
+        CaptureRegion { width, height, frames: vec![frame] }
+    }
+
     #[test]
     fn a_picked_region_is_cut_from_the_frozen_frame_saved_and_copied() {
         let fixture = Fixture::new("region");
@@ -498,8 +507,7 @@ mod tests {
         let runtime = fixture.dir.join("runtime").join(FRAMES_DIR);
         assert_eq!(std::fs::metadata(&runtime).unwrap().permissions().mode() & 0o777, FRAMES_DIR_MODE);
 
-        let rect = PixelRect { x: 2, y: 1, width: 3, height: 2 };
-        fixture.screenshots.save_region("HDMI-A-1", rect, &fixture.folder()).unwrap();
+        fixture.screenshots.save_region(&region("HDMI-A-1", 2, 1, 3, 2), &fixture.folder()).unwrap();
         let saved = fixture.saved();
         assert_eq!(saved.len(), 1, "{saved:?}");
         let png = std::fs::read(&saved[0]).unwrap();
@@ -517,17 +525,32 @@ mod tests {
     }
 
     #[test]
-    fn a_region_partly_off_the_frame_is_trimmed_and_one_wholly_off_keeps_the_picker() {
+    fn a_region_over_two_screens_is_one_image_and_black_where_no_screen_is() {
+        let fixture = Fixture::new("joined");
+        fixture.screenshots.pick_region(&outputs()).unwrap();
+        let mut both = region("DP-1", FRAME_WIDTH - 2, 3, 5, 6);
+        both.frames
+            .extend(region("HDMI-A-1", 0, 0, 0, 0).frames.into_iter().map(|frame| PlacedFrame { x: 2, ..frame }));
+        fixture.screenshots.save_region(&both, &fixture.folder()).unwrap();
+        let (width, height, pixels) = decode(&std::fs::read(&fixture.saved()[0]).unwrap());
+        assert_eq!((width, height), (5, 6));
+        let row = |y: usize| &pixels[y * 5..][..5];
+        assert_eq!(row(0), [[b'D', 6, 3], [b'D', 7, 3], [b'H', 0, 0], [b'H', 1, 0], [b'H', 2, 0]]);
+        assert_eq!(row(3), [[0; 3], [0; 3], [b'H', 0, 3], [b'H', 1, 3], [b'H', 2, 3]]);
+    }
+
+    #[test]
+    fn a_region_off_every_captured_screen_is_refused_and_keeps_the_picker() {
         let fixture = Fixture::new("off-frame");
         fixture.screenshots.pick_region(&outputs()).unwrap();
-        let off = PixelRect { x: FRAME_WIDTH, y: 0, width: 4, height: 4 };
-        assert!(fixture.screenshots.save_region("DP-1", off, &fixture.folder()).unwrap_err().contains("isn't on"));
-        assert!(fixture.screenshots.save_region("eDP-9", off, &fixture.folder()).is_err());
-
-        let partly = PixelRect { x: FRAME_WIDTH - 2, y: FRAME_HEIGHT - 1, width: 10, height: 10 };
-        fixture.screenshots.save_region("DP-1", partly, &fixture.folder()).unwrap();
-        let (width, height, _) = decode(&std::fs::read(&fixture.saved()[0]).unwrap());
-        assert_eq!((width, height), (2, 1));
+        let refused = |region: &CaptureRegion| fixture.screenshots.save_region(region, &fixture.folder()).unwrap_err();
+        assert!(refused(&region("DP-1", FRAME_WIDTH, 0, 4, 4)).contains("isn't on"));
+        assert!(refused(&region("eDP-9", 0, 0, 4, 4)).contains("wasn't captured"));
+        assert!(refused(&region("DP-1", 0, 0, 4, 0)).contains("can't save"));
+        let frames = vec![region("DP-1", 0, 0, 1, 1).frames.remove(0); outputs().len() + 1];
+        assert!(refused(&CaptureRegion { width: 1, height: 1, frames }).contains("were captured"));
+        fixture.screenshots.save_region(&region("DP-1", 0, 0, 1, 1), &fixture.folder()).unwrap();
+        assert_eq!(fixture.saved().len(), 1);
     }
 
     #[test]
@@ -537,8 +560,8 @@ mod tests {
         fixture.screenshots.pick_region(&outputs()).unwrap();
         let events = fixture.events();
         assert_eq!(events.last().unwrap()["event"], "capture_ended", "{events:?}");
-        let rect = PixelRect { x: 0, y: 0, width: 1, height: 1 };
-        assert!(fixture.screenshots.save_region("DP-1", rect, &fixture.folder()).is_err(), "nothing is picked");
+        let picked = region("DP-1", 0, 0, 1, 1);
+        assert!(fixture.screenshots.save_region(&picked, &fixture.folder()).is_err(), "nothing is picked");
 
         fixture.screenshots.pick_region(&outputs()).unwrap();
         fixture.screenshots.cancel();
@@ -600,10 +623,10 @@ mod tests {
         fixture.screenshots.pick_region(&outputs()).unwrap();
         let blocked = fixture.dir.join("blocked");
         std::fs::write(&blocked, "").unwrap();
-        let rect = PixelRect { x: 0, y: 0, width: 2, height: 2 };
-        assert!(fixture.screenshots.save_region("DP-1", rect, &blocked.join("Screenshots")).is_err());
+        let picked = region("DP-1", 0, 0, 2, 2);
+        assert!(fixture.screenshots.save_region(&picked, &blocked.join("Screenshots")).is_err());
         fixture.events();
-        fixture.screenshots.save_region("DP-1", rect, &fixture.folder()).unwrap();
+        fixture.screenshots.save_region(&picked, &fixture.folder()).unwrap();
         let events = fixture.events();
         assert_eq!(events[0]["event"], "capture_ended", "only now: {events:?}");
         assert_eq!(events[1]["data"]["copied"], true);

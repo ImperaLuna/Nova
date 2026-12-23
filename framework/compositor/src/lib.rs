@@ -21,7 +21,9 @@ pub trait Backend: Send + Sync {
 
     fn capabilities(&self) -> &'static [Capability];
 
-    fn watch(&self, report: &mut dyn FnMut(Desktop)) -> Result<(), String>;
+    fn prepare(&self, logger: &Logger) -> Result<(), String>;
+
+    fn watch(&self, logger: &Logger, report: &mut dyn FnMut(Desktop)) -> Result<(), String>;
 
     fn focus_workspace(&self, workspace: &Workspace) -> Result<(), String>;
 
@@ -55,6 +57,9 @@ type OutputListener = Box<dyn Fn(Vec<String>) + Send>;
 impl Compositor {
     pub fn start(backend: Box<dyn Backend>, hub: Arc<Hub>, logger: Arc<Logger>) -> Arc<Self> {
         logger.info(LOG_SOURCE, &format!("following {}", backend.name()));
+        if let Err(e) = backend.prepare(&logger) {
+            logger.warn(LOG_SOURCE, &format!("can't prepare {}: {e}", backend.name()));
+        }
         let compositor =
             Arc::new(Self { backend, desktop: Mutex::new(None), hub, output_listeners: Mutex::new(Vec::new()) });
         let watcher = Arc::clone(&compositor);
@@ -63,7 +68,7 @@ impl Compositor {
             let mut retry = Backoff::new(FIRST_RETRY, MAX_RETRY);
             loop {
                 let mut reported = false;
-                let result = watcher.backend.watch(&mut |desktop| {
+                let result = watcher.backend.watch(&logger, &mut |desktop| {
                     reported = true;
                     watcher.update(desktop);
                 });

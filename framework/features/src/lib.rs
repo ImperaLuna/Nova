@@ -4,7 +4,7 @@ pub use nova_daemon_info::Slot;
 use nova_daemon_info::{FeatureState, FeatureStatus};
 
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -250,6 +250,11 @@ impl Selection {
         manifest.modes.iter().find(|mode| Some(*mode) == picked).or(manifest.default_mode.as_ref()).map(String::as_str)
     }
 
+    pub fn unknown_features(&self, manifests: &[Manifest]) -> BTreeSet<&str> {
+        let named = self.enabled.iter().chain(&self.disabled).chain(self.modes.keys());
+        named.map(String::as_str).filter(|id| !manifests.iter().any(|manifest| manifest.id == *id)).collect()
+    }
+
     pub fn unknown_modes<'a>(&'a self, manifests: &[Manifest]) -> Vec<(&'a str, &'a str)> {
         self.modes
             .iter()
@@ -354,6 +359,15 @@ mod tests {
         let sel = Selection::parse("enabled = [\"recording\"]\ndisabled = [\"bar\"]").unwrap();
         assert!(!sel.is_on(&bar), "every feature can be turned off, the bar too");
         assert!(sel.is_on(&rec));
+    }
+
+    #[test]
+    fn a_selection_can_name_features_that_are_gone() {
+        let rec = manifest(RECORDING);
+        let old = "enabled = [\"recording\", \"gone\"]\ndisabled = [\"older\"]\n[modes]\ngone = \"x\"";
+        let old = Selection::parse(old).unwrap();
+        assert!(old.is_on(&rec));
+        assert_eq!(old.unknown_features(&[rec]), ["gone", "older"].into());
     }
 
     #[test]
