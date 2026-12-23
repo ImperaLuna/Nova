@@ -76,7 +76,7 @@ fn window(daemon: &Daemon, player: &str) -> Answer {
 }
 
 pub fn process_names(proc: &Path, pid: Option<u32>) -> Vec<String> {
-    nova_tray::candidates(proc, pid, "")
+    nova_tray::process_names(proc, pid)
 }
 
 impl nova_modules::Module for Media {
@@ -120,7 +120,7 @@ impl nova_modules::Module for Media {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn media_finds_the_process_names_the_tray_does() {
+    fn a_player_goes_by_its_process_then_the_terminal_it_runs_in() {
         let dir = nova_test_support::TempDir::new("media-process-names");
         let process = dir.join("proc").join("4242");
         std::fs::create_dir_all(&process).unwrap();

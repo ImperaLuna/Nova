@@ -1,5 +1,5 @@
 mod app;
-pub use app::candidates;
+pub use app::process_names;
 mod bus;
 mod look;
 mod look_reads;
@@ -63,6 +63,7 @@ pub struct Sources {
     pub bus: Bus,
     pub state_file: PathBuf,
     pub proc_root: PathBuf,
+    pub cgroup_root: PathBuf,
     pub icons: Arc<Icons>,
     pub pictures: PathBuf,
 }
@@ -73,6 +74,7 @@ impl Sources {
             bus: Bus::Session,
             state_file: state_dir.join("tray.json"),
             proc_root: PathBuf::from(nova_process::procfs::PROC),
+            cgroup_root: PathBuf::from(nova_process::procfs::CGROUPS),
             icons,
             pictures: runtime_dir.join("tray"),
         }
@@ -88,6 +90,7 @@ struct Shared {
     hub: Arc<Hub>,
     logger: Arc<Logger>,
     proc_root: PathBuf,
+    cgroup_root: PathBuf,
     state_file: PathBuf,
     apps: Arc<AppIndex>,
     icons: Arc<Icons>,
@@ -154,7 +157,7 @@ struct Read {
 
 impl Tray {
     pub fn start(sources: Sources, apps: Arc<AppIndex>, hub: Arc<Hub>, logger: Arc<Logger>) -> Arc<Self> {
-        let Sources { bus, state_file, proc_root, icons, pictures } = sources;
+        let Sources { bus, state_file, proc_root, cgroup_root, icons, pictures } = sources;
         look::clear(&pictures);
         let saved = match std::fs::read_to_string(&state_file) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
@@ -168,6 +171,7 @@ impl Tray {
             hub,
             logger,
             proc_root,
+            cgroup_root,
             state_file,
             apps,
             icons,
@@ -471,7 +475,12 @@ impl Shared {
         let title = title.unwrap_or_default();
         let asked_at = self.look_changes(&owner, path);
         let look = item_look(connection, &owner, path).await;
-        let app_ids = app::candidates(&self.proc_root, pid.as_ref().ok().copied(), &id);
+        let icon_name = match &look {
+            LookAnswer::Props(props) => props.icon_name.as_str(),
+            LookAnswer::NoProps | LookAnswer::Silent => "",
+        };
+        let roots = app::Roots { proc: &self.proc_root, cgroups: &self.cgroup_root };
+        let app_ids = app::item_names(&roots, pid.as_ref().ok().copied(), &id, icon_name);
         let bridged = pid.as_ref().is_ok_and(|&pid| app::is_bridge(&self.proc_root, pid));
         let read = Read { id, title, app_ids, bridged, menu_only, look: look::Look::default() };
         self.install(address, &owner, read, (&look, asked_at));

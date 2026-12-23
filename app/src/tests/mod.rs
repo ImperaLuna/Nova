@@ -223,6 +223,7 @@ fn test_modules(dir: &Path, icons: &Arc<Icons>) -> modules::Sources {
             bus: nova_session_bus::Bus::Address(format!("unix:path={}", dir.join("bus").display())),
             state_file: dir.join("tray.json"),
             proc_root: nova_process::procfs::PROC.into(),
+            cgroup_root: nova_process::procfs::CGROUPS.into(),
             icons: Arc::clone(icons),
             pictures: dir.join("tray"),
         },
