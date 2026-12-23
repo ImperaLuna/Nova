@@ -1,11 +1,18 @@
-use crate::tokens::{COPY_DELAY, COPY_SETTLE, COPY_SPACING};
-use std::time::Instant;
+use crate::tokens::{COPY_DELAY, COPY_RETRY_FIRST, COPY_RETRY_MOST, COPY_SETTLE, COPY_SPACING};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct CopyPlan {
     unseen_since: Option<Instant>,
     settles_at: Option<Instant>,
     copied_at: Option<Instant>,
+    failed: Option<Failed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Failed {
+    at: Instant,
+    wait: Duration,
 }
 
 impl CopyPlan {
@@ -16,7 +23,9 @@ impl CopyPlan {
 
     pub fn due(&self) -> Option<Instant> {
         let wanted = self.unseen_since.map(|since| since + COPY_DELAY).or(self.settles_at)?;
-        Some(self.copied_at.map_or(wanted, |copied| wanted.max(copied + COPY_SPACING)))
+        let spaced = self.copied_at.map(|copied| copied + COPY_SPACING);
+        let waited = self.failed.as_ref().map(|failed| failed.at + failed.wait);
+        [spaced, waited].into_iter().flatten().chain([wanted]).max()
     }
 
     pub fn copied(&mut self, at: Instant) {
@@ -25,9 +34,13 @@ impl CopyPlan {
         self.settles_at = self.settles_at.filter(|settles| *settles > at);
     }
 
-    pub fn give_up(&mut self) {
-        self.unseen_since = None;
-        self.settles_at = None;
+    pub fn failed(&mut self, now: Instant) -> bool {
+        let wait = self.failed.as_ref().map_or(COPY_RETRY_FIRST, |before| (before.wait * 2).min(COPY_RETRY_MOST));
+        self.failed.replace(Failed { at: now, wait }).is_none()
+    }
+
+    pub fn worked(&mut self) -> bool {
+        self.failed.take().is_some()
     }
 }
 
@@ -81,13 +94,39 @@ mod tests {
     }
 
     #[test]
-    fn giving_up_waits_for_the_next_change() {
+    fn failed_copies_wait_longer_each_time_whatever_the_windows_do() {
+        let start = Instant::now();
+        let mut plan = CopyPlan::default();
+        let mut tries = Vec::new();
+        for tick in 0..2000 {
+            let now = start + Duration::from_millis(100) * tick;
+            plan.changed(now);
+            if plan.due().is_some_and(|due| due <= now) {
+                assert_eq!(plan.failed(now), tries.is_empty(), "only the first is news");
+                tries.push(now);
+            }
+        }
+        let waits: Vec<u64> = tries.windows(2).map(|pair| (pair[1] - pair[0]).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30, 30, 30, 30]);
+    }
+
+    #[test]
+    fn a_failed_copy_is_tried_again_with_no_new_change_until_one_works() {
         let start = Instant::now();
         let mut plan = CopyPlan::default();
         plan.changed(start);
-        plan.give_up();
+        let first = start + COPY_DELAY;
+        plan.failed(first);
+        let second = first + COPY_RETRY_FIRST;
+        assert_eq!(plan.due(), Some(second));
+        plan.failed(second);
+        let third = second + COPY_RETRY_FIRST * 2;
+        assert_eq!(plan.due(), Some(third));
+        assert!(plan.worked());
+        plan.copied(third);
         assert_eq!(plan.due(), None);
-        plan.changed(start);
-        assert!(plan.due().is_some());
+        assert!(!plan.worked(), "back to normal");
+        plan.changed(third);
+        assert_eq!(plan.due(), Some(third + COPY_SPACING));
     }
 }

@@ -3,6 +3,7 @@ use ash::{Device, Entry, Instance, ext, khr, vk};
 use rustix::fs::{major, minor};
 use std::ffi::CStr;
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::rc::Rc;
 use std::slice;
 
 const SHRINK_STEP: u32 = 2;
@@ -42,7 +43,7 @@ struct Library {
 
 impl Drop for Library {
     fn drop(&mut self) {
-        // SAFETY: Gpu destroys its device before it drops this, and nothing else comes from the instance.
+        // SAFETY: each Gpu destroys its device before it lets go of this, and nothing else comes from the instance.
         unsafe { self.instance.destroy_instance(None) };
     }
 }
@@ -53,7 +54,39 @@ pub struct Gpu {
     family: u32,
     pool: vk::CommandPool,
     card: vk::PhysicalDevice,
-    library: Library,
+    library: Rc<Library>,
+}
+
+#[derive(Default)]
+pub struct Graphics {
+    library: Option<Rc<Library>>,
+    gpu: Option<Gpu>,
+}
+
+impl Graphics {
+    pub fn gpu(&mut self, compositors: Option<u64>) -> Result<&Gpu, Problem> {
+        let gpu = match self.gpu.take() {
+            Some(gpu) => gpu,
+            None => self.open(compositors)?,
+        };
+        Ok(self.gpu.insert(gpu))
+    }
+
+    // NVIDIA's driver stops loading after about 20 Vulkan instances in a process, so one that has the card stays:
+    // https://linear.app/imperaluna/issue/NOVA-265
+    fn open(&mut self, compositors: Option<u64>) -> Result<Gpu, Problem> {
+        let library = match &self.library {
+            Some(library) => library.clone(),
+            None => Rc::new(Library::load()?),
+        };
+        let card = library.card(compositors)?;
+        self.library = Some(library.clone());
+        Gpu::start(library, card)
+    }
+
+    pub fn close_device(&mut self) {
+        self.gpu = None;
+    }
 }
 
 pub struct Picture<'gpu> {
@@ -123,20 +156,24 @@ impl Library {
     fn card(&self, compositors: Option<u64>) -> Result<vk::PhysicalDevice, Problem> {
         // SAFETY: the instance is alive.
         let cards = unsafe { self.instance.enumerate_physical_devices() }.map_err(refused("can't list the cards"))?;
-        let mut able = cards.into_iter().filter(|card| self.is_able(*card));
+        let mut cards = cards.into_iter();
         let found = match compositors {
-            Some(device) => able.find(|card| self.is_device(*card, device)),
-            None => able.next(),
+            Some(device) => cards.find(|card| self.is_device(*card, device)),
+            None => cards.next(),
         };
-        found.ok_or_else(|| Problem::Unsupported("the compositor's graphics card can't share pictures".into()))
+        let card = found.ok_or_else(|| Problem::Failed("the compositor's graphics card isn't there".into()))?;
+        self.check_able(card)?;
+        Ok(card)
     }
 
-    fn is_able(&self, card: vk::PhysicalDevice) -> bool {
+    fn check_able(&self, card: vk::PhysicalDevice) -> Result<(), Problem> {
         // SAFETY: the card came from this instance.
-        let Ok(has) = (unsafe { self.instance.enumerate_device_extension_properties(card) }) else {
-            return false;
-        };
-        NEEDED.iter().all(|needed| has.iter().any(|one| one.extension_name_as_c_str() == Ok(*needed)))
+        let has = unsafe { self.instance.enumerate_device_extension_properties(card) }
+            .map_err(refused("can't tell what the graphics card can do"))?;
+        let lacks = |needed: &&CStr| !has.iter().any(|one| one.extension_name_as_c_str() == Ok(*needed));
+        NEEDED.into_iter().find(|needed| lacks(needed)).map_or(Ok(()), |missing| {
+            Err(Problem::Unsupported(format!("the graphics card has no {}", missing.to_string_lossy())))
+        })
     }
 
     fn is_device(&self, card: vk::PhysicalDevice, device: u64) -> bool {
@@ -151,20 +188,18 @@ impl Library {
 }
 
 impl Gpu {
-    pub fn start(compositors: Option<u64>) -> Result<Self, Problem> {
-        let library = Library::load()?;
-        let card = library.card(compositors)?;
+    fn start(library: Rc<Library>, card: vk::PhysicalDevice) -> Result<Self, Problem> {
         // SAFETY: the card came from this instance.
         let families = unsafe { library.instance.get_physical_device_queue_family_properties(card) };
         let family = families
             .iter()
             .position(|family| family.queue_flags.contains(vk::QueueFlags::GRAPHICS))
             .and_then(|family| u32::try_from(family).ok())
-            .ok_or_else(|| Problem::Unsupported("the graphics card can't draw".into()))?;
+            .ok_or_else(|| Problem::Failed("the graphics card can't draw".into()))?;
         let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&LOW_PRIORITY)];
         let extensions = NEEDED.map(CStr::as_ptr);
         let info = vk::DeviceCreateInfo::default().queue_create_infos(&queues).enabled_extension_names(&extensions);
-        // SAFETY: is_able found each extension on this card, and info outlives the call.
+        // SAFETY: check_able found each extension on this card, and info outlives the call.
         let device = unsafe { library.instance.create_device(card, &info, None) }
             .map_err(refused("can't open the graphics card"))?;
         // SAFETY: the device was made with one queue of this family.
@@ -208,7 +243,7 @@ impl Gpu {
             .zip(0u32..)
             .find(|(kind, index)| among & (1 << index) != 0 && kind.property_flags.contains(wanted))
             .map(|(_, index)| index)
-            .ok_or_else(|| Problem::Unsupported("the graphics card has no memory of the right kind".into()))
+            .ok_or_else(|| Problem::Failed("the graphics card has no memory of the right kind".into()))
     }
 
     fn picture(&self, info: vk::ImageCreateInfo<'_>, shared: bool) -> Result<Picture<'_>, Problem> {

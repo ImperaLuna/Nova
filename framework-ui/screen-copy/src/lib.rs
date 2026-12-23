@@ -6,6 +6,7 @@ mod wayland;
 pub use picture::{COLUMNS, Pixel, ROWS, SmallCopy, Spot};
 
 use futures::channel::oneshot;
+use gpu::Graphics;
 use std::fmt::{self, Display, Formatter};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
@@ -70,14 +71,14 @@ impl Drop for Copier {
 }
 
 fn answer_all(asked: &Receiver<Asked>) {
-    let mut gpu = None;
+    let mut graphics = Graphics::default();
     while let Ok(Asked { output, answer }) = asked.recv() {
         if answer.is_canceled() {
             continue;
         }
-        let copied = capture::copy(&mut gpu, &output);
+        let copied = capture::copy(&mut graphics, &output);
         if copied.is_err() {
-            gpu = None;
+            graphics.close_device();
         }
         let _ = answer.send(copied);
     }

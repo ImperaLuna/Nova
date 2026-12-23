@@ -21,7 +21,6 @@ pub(crate) struct Behind {
     windows_changed: bool,
     screens_covered: bool,
     unsupported: bool,
-    failing: bool,
 }
 
 impl Behind {
@@ -35,7 +34,6 @@ impl Behind {
             windows_changed: false,
             screens_covered: false,
             unsupported: false,
-            failing: false,
         }
     }
 }
@@ -109,13 +107,14 @@ impl StageView {
         match self.sees(now, cx) {
             Seen::Clear => self.copy(now, window, cx),
             Seen::Moving => self.behind.wake = Some(self.wake_at(now + COPY_DELAY, window, cx)),
-            Seen::Covered => self.rest_if_windows_changed(now, cx),
+            Seen::Covered if self.behind.windows_changed => self.rest(now, cx),
+            Seen::Covered => {}
             Seen::Locked => {}
         }
     }
 
-    fn rest_if_windows_changed(&mut self, now: Instant, cx: &mut Context<Self>) {
-        if self.behind.windows_changed && self.behind.darkness.borrow_mut().rest(now) {
+    fn rest(&mut self, now: Instant, cx: &mut Context<Self>) {
+        if self.behind.darkness.borrow_mut().rest(now) {
             cx.notify();
             self.redraw_panel_window(cx);
         }
@@ -139,7 +138,9 @@ impl StageView {
         let now = Instant::now();
         match copied {
             Ok(mut copy) => {
-                self.behind.failing = false;
+                if self.behind.plan.worked() {
+                    eprintln!("INFO nova-ui: the glass can tell what is behind it on {} again", self.screen.name);
+                }
                 if !matches!(self.sees(now, cx), Seen::Clear) {
                     return;
                 }
@@ -156,13 +157,12 @@ impl StageView {
                 }
             }
             Err(problem) => {
-                self.behind.plan.give_up();
-                self.rest_if_windows_changed(now, cx);
                 self.behind.unsupported = matches!(problem, Problem::Unsupported(_));
-                if !std::mem::replace(&mut self.behind.failing, true) {
+                if self.behind.plan.failed(now) {
                     let name = &self.screen.name;
                     eprintln!("WARN nova-ui: the glass can't tell what is behind it on {name}: {problem}");
                 }
+                self.rest(now, cx);
             }
         }
     }

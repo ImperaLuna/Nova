@@ -1,5 +1,5 @@
 use crate::Problem;
-use crate::gpu::Gpu;
+use crate::gpu::Graphics;
 use crate::picture::{COLUMNS, ROWS, SmallCopy};
 use crate::wayland::{Offer, Session};
 use ash::vk;
@@ -10,7 +10,7 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1
 const PATIENCE: Duration = Duration::from_secs(1);
 const WITHOUT_POINTER: i32 = 0;
 
-pub fn copy(gpu: &mut Option<Gpu>, output: &str) -> Result<SmallCopy, Problem> {
+pub fn copy(graphics: &mut Graphics, output: &str) -> Result<SmallCopy, Problem> {
     let mut session = Session::open(PATIENCE)?;
     let output = session.output(output)?;
     let frame = session.screens.capture_output(WITHOUT_POINTER, &output, &session.handle, ());
@@ -19,10 +19,7 @@ pub fn copy(gpu: &mut Option<Gpu>, output: &str) -> Result<SmallCopy, Problem> {
         .told
         .offer
         .ok_or_else(|| Problem::Unsupported("the compositor copies screens to shared memory only".into()))?;
-    let gpu = match gpu {
-        Some(gpu) => gpu,
-        None => gpu.insert(Gpu::start(session.told.device)?),
-    };
+    let gpu = graphics.gpu(session.told.device)?;
     let format = vulkan_format(offer)?;
     let modifiers: Vec<u64> = gpu
         .modifiers(format)
@@ -30,7 +27,7 @@ pub fn copy(gpu: &mut Option<Gpu>, output: &str) -> Result<SmallCopy, Problem> {
         .filter(|modifier| session.told.modifiers.contains(&(offer.format, *modifier)))
         .collect();
     if modifiers.is_empty() {
-        return Err(Problem::Unsupported("the graphics card and the compositor share no picture layout".into()));
+        return Err(Problem::Failed("the graphics card and the compositor share no picture layout".into()));
     }
     let shared = gpu.shared_picture(format, offer.width, offer.height, &modifiers)?;
     let params = session.memory.create_params(&session.handle, ());
@@ -57,7 +54,7 @@ fn vulkan_format(offer: Offer) -> Result<vk::Format, Problem> {
         b"XB24" | b"AB24" => Ok(vk::Format::R8G8B8A8_UNORM),
         b"XR30" | b"AR30" => Ok(vk::Format::A2R10G10B10_UNORM_PACK32),
         b"XB30" | b"AB30" => Ok(vk::Format::A2B10G10R10_UNORM_PACK32),
-        _ => Err(Problem::Unsupported(format!("the screen's pixel format {} is unknown", code.escape_ascii()))),
+        _ => Err(Problem::Failed(format!("the screen's pixel format {} is unknown", code.escape_ascii()))),
     }
 }
 
@@ -72,6 +69,6 @@ mod tests {
         assert_eq!(read(b"AR24"), Ok(vk::Format::B8G8R8A8_UNORM.as_raw()));
         assert_eq!(read(b"XB30"), Ok(vk::Format::A2B10G10R10_UNORM_PACK32.as_raw()));
         let unknown = read(b"NV12");
-        assert_eq!(unknown, Err(Problem::Unsupported("the screen's pixel format NV12 is unknown".into())));
+        assert_eq!(unknown, Err(Problem::Failed("the screen's pixel format NV12 is unknown".into())));
     }
 }

@@ -21,3 +21,5 @@ pub const BAR_ROOM_HEIGHT: Pixels = px(1.0);
 pub const COPY_DELAY: Duration = Duration::from_millis(300);
 pub const COPY_SPACING: Duration = Duration::from_millis(700);
 pub const COPY_SETTLE: Duration = Duration::from_millis(1000);
+pub const COPY_RETRY_FIRST: Duration = Duration::from_secs(1);
+pub const COPY_RETRY_MOST: Duration = Duration::from_secs(30);
