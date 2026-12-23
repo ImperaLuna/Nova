@@ -693,9 +693,10 @@ it: `git worktree add .claude/worktrees/<branch> -b <branch> origin/main`.
 Each pull request targets `main` and stands alone: work that needs another
 one's change goes into that pull request, or starts once it has merged.
 
-1. Test what you changed: `cargo test -p <crate>` and
+1. Test what you changed: `just fmt`, `cargo test -p <crate>` and
    `cargo clippy -p <crate> --all-targets`, and `just layout` when a
-   `Cargo.toml` changed. Leave the full `just check` to CI.
+   `Cargo.toml` changed. For a UI crate, `just ui-fmt` and `just ui-check` in
+   `nix develop .#ui`. Leave the full `just check` to CI.
 2. Open the pull request and arm it: `gh pr merge <number> --squash --auto`.
    GitHub merges it once `lint` and `test` pass. It doesn't have to be up
    to date with `main`, so it never waits for another agent's.
@@ -704,7 +705,8 @@ one's change goes into that pull request, or starts once it has merged.
    with what to verify and before and after screenshots. A new size, colour,
    wording or a removed label is small: arm it.
 3. Stay with it until it has merged. When a check fails, fix it and push;
-   when it conflicts, merge `origin/main` into the branch and push.
+   when it conflicts, merge `origin/main` into the branch and push. An open
+   review comment holds the merge until it's resolved.
 
 CI checks `main` again after every merge. While `main` is red, fixing it
 comes before other work, in a pull request of its own.

@@ -39,8 +39,8 @@ ui-deny:
 test:
     cargo test --workspace
 
-# The Rust tests in CI's Nix sandbox (no network, no setuid, no host tools):
-# run before opening a PR, since some tests only fail there
+# The Rust tests in CI's Nix sandbox (no network, no setuid, no host tools),
+# where some tests fail that pass outside it
 test-sandbox:
     nix build -L --no-link ".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).tests"
 
