@@ -631,6 +631,10 @@ Tests start from what a new user has (folders missing, no saved state)
 unless they're about something else. A bug fix comes with a test that fails
 without it.
 
+A fake program ends with its test: it runs a finite `sleep`, or loops with
+`nova_test_support::until_the_tests_end()` (`just lint-traps` checks this),
+and the fixture's drop stops it and waits until it's gone.
+
 Tests never touch the desktop's session bus, where a test's novad would
 queue for the running shell's names: `.cargo/config.toml` sets
 `DBUS_SESSION_BUS_ADDRESS=disabled:` for everything cargo runs, and a test

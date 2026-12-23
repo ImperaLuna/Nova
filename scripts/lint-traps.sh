@@ -13,6 +13,8 @@
 #     outside the look kit): GPUI draws a window without focus at 30 frames
 #     a second at most, and a shell window never has focus. Build them with
 #     `nova_look::ShellWindow`, which turns the cap off (IMP-395).
+#   - a fake program in a test that loops forever: it outlives the tests when
+#     nothing stops it. Loop with `nova_test_support::until_the_tests_end()`.
 # Usage: scripts/lint-traps.sh [root]
 set -euo pipefail
 
@@ -35,6 +37,9 @@ fi
 
 report "a novad test asserting that no event came at all" "use hub::count_named for the event that mustn't come" \
   "$(grep -rnE 'try_recv\(\)\.is_err\(\)|try_iter\(\)\.any\(' app/src framework features || true)"
+
+report "a fake program that never ends by itself" "loop with nova_test_support::until_the_tests_end()" \
+  "$(grep -rnE --include='*.rs' --exclude-dir=target 'while (:|true)[;[:space:]]|sleep infinity' app framework features fronts || true)"
 
 # The one place that may build them: the look kit's own.
 window_options_home=(framework-ui/look/src/window.rs)

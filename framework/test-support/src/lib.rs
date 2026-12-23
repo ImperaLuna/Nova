@@ -58,6 +58,14 @@ pub fn write_program(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
+pub fn until_the_tests_end() -> String {
+    while_running(std::process::id())
+}
+
+fn while_running(pid: u32) -> String {
+    format!("while [ -e /proc/{pid} ]; do sleep 0.02; done")
+}
+
 pub fn fake_path(bin: &Path, tools: &[&str]) -> String {
     let host = std::env::var_os("PATH").unwrap_or_default();
     for tool in tools {
@@ -125,6 +133,21 @@ mod tests {
         assert_eq!(names, ["fake", "sleep"]);
         let status = std::process::Command::new(dir.join("fake")).env("PATH", path_var).status().unwrap();
         assert!(status.success());
+    }
+
+    #[test]
+    fn a_fake_that_keeps_running_ends_with_the_tests_even_when_it_ignores_signals() {
+        let mut tests = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let script = format!("trap '' INT TERM; {}", while_running(tests.id()));
+        let mut fake = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+        settle(Duration::from_millis(100));
+        assert!(fake.try_wait().unwrap().is_none(), "it runs as long as the tests do");
+        tests.kill().unwrap();
+        tests.wait().unwrap();
+        let ended = holds_within(Duration::from_secs(5), || fake.try_wait().unwrap().is_some());
+        let _ = fake.kill();
+        let _ = fake.wait();
+        assert!(ended, "it outlived the tests");
     }
 
     #[test]
