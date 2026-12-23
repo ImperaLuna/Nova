@@ -24,9 +24,12 @@ impl Drop for Fixture {
     }
 }
 
-fn start(dir: &Path, hub: &Arc<Hub>) -> Arc<Notes> {
+fn sources(dir: &Path) -> Sources {
+    Sources::new(&dir.join("state"), &dir.join("share"), Some(dir.to_owned()))
+}
+
+fn start(dir: &Path, hub: &Arc<Hub>, sources: Sources) -> Arc<Notes> {
     let logger = Arc::new(Logger::open(&dir.join("logs"), LogLevel::Debug, false, Arc::clone(hub)).unwrap());
-    let sources = Sources::new(&dir.join("state"), &dir.join("share"), Some(dir.to_owned()));
     Notes::start(sources, Ok(dir.join("Documents/Notes")), Arc::clone(hub), logger)
 }
 
@@ -40,12 +43,16 @@ impl Fixture {
         let (client, ours) = UnixStream::pair().unwrap();
         let (queue, sent) = ClientQueue::new(&ours).unwrap();
         hub.subscribe(hub.register(queue), nova_notes_api::TOPIC);
-        Self { notes: start(&dir, &hub), dir, hub, sent, _client: client }
+        Self { notes: start(&dir, &hub, sources(&dir)), dir, hub, sent, _client: client }
     }
 
     fn restart(&mut self) {
+        self.restart_with(sources(&self.dir));
+    }
+
+    fn restart_with(&mut self, sources: Sources) {
         self.notes.stop();
-        self.notes = start(&self.dir, &self.hub);
+        self.notes = start(&self.dir, &self.hub, sources);
     }
 
     fn lock_store(&self, locked: bool) {
@@ -653,6 +660,37 @@ fn deleting_leaves_a_file_that_stopped_being_the_note_s() {
     fixture.notes.trash_deleted().unwrap();
     assert_eq!(std::fs::read(fixture.file("Today.txt")).unwrap(), b"\xff\xfe theirs");
     assert!(!fixture.soft_file(&id).exists());
+}
+
+#[test]
+fn a_rename_that_can_t_remove_the_old_file_still_owns_the_new_one() {
+    let mut fixture = Fixture::new("rename-stuck");
+    let id = fixture.written("Today", "text");
+    fixture.notes.save(&id).unwrap();
+    let refuse = |_: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
+    fixture.restart_with(Sources { remove: refuse, ..sources(&fixture.dir) });
+    fixture.notes.title(&id, "Monday").unwrap();
+    assert_eq!(fixture.notes.save(&id).unwrap_err(), "Cannot remove ~/Documents/Notes/Today.txt");
+    assert_eq!(fixture.note(&id).file.as_deref(), Some("Monday.txt"));
+    fixture.write(&id, "more");
+    fixture.notes.save(&id).unwrap();
+    assert_eq!(fixture.shown().problem, None);
+    assert_eq!(fixture.names_in("Documents/Notes"), ["Monday.txt", "Today.txt"]);
+    assert_eq!((fixture.file_text("Monday.txt"), fixture.file_text("Today.txt")), ("more".into(), "text".into()));
+}
+
+#[test]
+fn a_rename_the_store_can_t_record_makes_no_second_file() {
+    let fixture = Fixture::new("rename-unrecorded");
+    let id = fixture.written("Today", "text");
+    fixture.notes.save(&id).unwrap();
+    fixture.notes.title(&id, "Monday").unwrap();
+    fixture.lock_store(true);
+    assert_eq!(fixture.notes.save(&id).unwrap_err(), "Cannot write to ~/share/nova/notes");
+    fixture.lock_store(false);
+    fixture.notes.save(&id).unwrap();
+    assert_eq!(fixture.names_in("Documents/Notes"), ["Monday.txt"]);
+    assert_eq!((fixture.file_text("Monday.txt"), fixture.shown().problem), ("text".into(), None));
 }
 
 #[test]

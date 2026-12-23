@@ -11,7 +11,7 @@ mod trash;
 
 use edit::{Edited, Unfinished};
 use note::{Kept, Note, SavedAs};
-use nova_base::lock;
+use nova_base::{lock, state_file};
 use nova_hub::{ClientId, Hub};
 use nova_log::Logger;
 use nova_notes_api::{
@@ -53,6 +53,7 @@ pub struct Sources {
     pub session: PathBuf,
     pub trash: PathBuf,
     pub home: Option<PathBuf>,
+    remove: fn(&Path) -> std::io::Result<()>,
 }
 
 impl Sources {
@@ -62,6 +63,7 @@ impl Sources {
             session: state_dir.join(FEATURE_ID).join(SESSION_FILE),
             trash: data_home.join(TRASH),
             home,
+            remove: files::remove,
         }
     }
 }
@@ -163,12 +165,15 @@ impl Notes {
         }
     }
 
-    fn cannot_write(&self, folder: &Path) -> String {
-        let shown = match self.sources.home.as_ref().and_then(|home| folder.strip_prefix(home).ok()) {
+    fn shown(&self, path: &Path) -> String {
+        match self.sources.home.as_ref().and_then(|home| path.strip_prefix(home).ok()) {
             Some(rest) => format!("~/{}", rest.display()),
-            None => folder.display().to_string(),
-        };
-        format!("Cannot write to {shown}")
+            None => path.display().to_string(),
+        }
+    }
+
+    fn cannot_write(&self, folder: &Path) -> String {
+        format!("Cannot write to {}", self.shown(folder))
     }
 
     fn commit(&self, state: &mut State, note: Note) -> Result<(), String> {
@@ -254,7 +259,7 @@ impl Notes {
 
     pub fn save(&self, id: &str) -> Result<(), String> {
         let mut state = self.running()?;
-        let mut note = state.notes.get(id).ok_or_else(|| no_note(id))?.note.clone();
+        let note = state.notes.get(id).ok_or_else(|| no_note(id))?.note.clone();
         if note.is_blank() {
             return Ok(());
         }
@@ -266,10 +271,9 @@ impl Notes {
         });
         let result = saved.and_then(|file| {
             state.problems.saving = None;
-            let stale = others_naming(&state, id, &file);
-            note.file = Some(file);
-            self.commit(&mut state, note)?;
-            stale.into_iter().try_for_each(|note| self.commit(&mut state, note))
+            let recorded = self.record(&mut state, &note, &file);
+            let finished = self.finish(note.file.as_ref(), &file);
+            recorded.and(finished)
         });
         if let Err(problem) = &result
             && state.problems.keeping.is_none()
@@ -278,6 +282,32 @@ impl Notes {
         }
         self.publish(&mut state);
         result
+    }
+
+    fn record(&self, state: &mut State, owner: &Note, placed: &SavedAs) -> Result<(), String> {
+        let stale = others_naming(state, &owner.id, placed);
+        let owner = Note { file: Some(placed.clone()), ..owner.clone() };
+        let mut recorded = Ok(());
+        for note in std::iter::once(owner).chain(stale) {
+            let kept = self.commit(state, note.clone());
+            if kept.is_err() {
+                state.notes.insert(note.id.clone(), Kept::from(note));
+            }
+            recorded = recorded.and(kept);
+        }
+        recorded
+    }
+
+    fn finish(&self, before: Option<&SavedAs>, placed: &SavedAs) -> Result<(), String> {
+        state_file::sync_folder_of(&placed.folder.join(&placed.name)).map_err(|e| {
+            self.logger.warn(LOG_SOURCE, &format!("can't sync {}: {e}", placed.folder.display()));
+            self.cannot_write(&placed.folder)
+        })?;
+        let Some(old) = before.and_then(|before| files::left_behind(before, placed)) else { return Ok(()) };
+        (self.sources.remove)(&old).map_err(|e| {
+            self.logger.warn(LOG_SOURCE, &format!("can't remove {}: {e}", old.display()));
+            format!("Cannot remove {}", self.shown(&old))
+        })
     }
 
     pub fn search(&self, query: &str) -> Result<Vec<String>, String> {
