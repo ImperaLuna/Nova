@@ -42,30 +42,33 @@ fn hyprland_logs_out() {
 }
 
 #[test]
-fn hyprland_dispatchers_quote_what_they_name() {
-    let dir = nova_test_support::TempDir::new("quoting-hyprland");
+fn a_renamed_workspace_is_focused_by_its_address() {
+    let mut fake = None;
+    let novad = TestDaemon::with_compositor("renamed-workspace", |dir| {
+        let (compositor, backend) = FakeCompositor::hyprland(dir);
+        compositor.add_workspace("my \"web\" \\ 2\n", "mail");
+        fake = Some(compositor);
+        backend
+    });
+    let fake = fake.unwrap();
+    let (mut client, desktop) = follow_to_the_end(&novad);
+    let mail = workspace_id(&desktop, "mail");
+    assert_eq!(client.request(2, "focus_workspace", Some(json!({"id": mail})))["result"], Value::Null);
+    assert_eq!(fake.actions(), [r#"dispatch hl.dsp.focus({ workspace = "name:my \"web\" \\ 2\010" })"#]);
+
+    lock(&fake.workspaces).retain(|workspace| workspace["name"] != "mail");
+    let gone = client.request(3, "focus_workspace", Some(json!({"id": mail})));
+    assert!(gone["error"].as_str().unwrap().contains(r#"no workspace "mail" any more"#), "{gone}");
+    assert_eq!(fake.actions().len(), 1, "one that has gone isn't opened again");
+}
+
+#[test]
+fn hyprland_focuses_an_output_by_its_name() {
+    let dir = nova_test_support::TempDir::new("focus-output-hyprland");
     let (fake, backend) = FakeCompositor::hyprland(dir.path());
-    let named = nova_desktop_info::Workspace {
-        id: -1337,
-        name: "my \"web\" \\ 2\n".into(),
-        active: false,
-        focused: false,
-        urgent: false,
-        empty: true,
-        fullscreen: false,
-        special: false,
-        shown_elsewhere: false,
-    };
-    backend.focus_workspace(&named).unwrap();
     let output = nova_desktop_info::Output { name: "DP-2".into(), focused: false, workspaces: Vec::new(), layout: 0 };
     backend.focus_output(&output).unwrap();
-    assert_eq!(
-        fake.actions(),
-        [
-            r#"dispatch hl.dsp.focus({ workspace = "name:my \"web\" \\ 2\010" })"#,
-            r#"dispatch hl.dsp.focus({ monitor = "DP-2" })"#
-        ]
-    );
+    assert_eq!(fake.actions(), [r#"dispatch hl.dsp.focus({ monitor = "DP-2" })"#]);
 }
 
 #[test]

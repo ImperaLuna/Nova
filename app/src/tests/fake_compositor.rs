@@ -6,6 +6,7 @@ pub(super) const OPENED_WINDOW: &str = "0x56ba8fd9c990";
 pub(super) struct FakeCompositor {
     requests: Arc<Mutex<Vec<String>>>,
     windows: Arc<Mutex<Vec<Value>>>,
+    pub(super) workspaces: Arc<Mutex<Vec<Value>>>,
 }
 
 impl FakeCompositor {
@@ -51,15 +52,21 @@ impl FakeCompositor {
         std::fs::create_dir_all(&instance).unwrap();
         let steps: Vec<Value> = serde_json::from_str(&Self::recorded("hyprland", "steps.json")).unwrap();
         let last = format!("{:02}", steps.len() - 1);
-        let windows = serde_json::from_str(&Self::recorded("hyprland", &format!("{last}/clients.json"))).unwrap();
-        let fake = Self { requests: Arc::default(), windows: Arc::new(Mutex::new(windows)) };
-        let windows = Arc::clone(&fake.windows);
+        let list = |query: &str| -> Arc<Mutex<Vec<Value>>> {
+            let recorded = Self::recorded("hyprland", &format!("{last}/{query}.json"));
+            Arc::new(Mutex::new(serde_json::from_str(&recorded).unwrap()))
+        };
+        let fake = Self { requests: Arc::default(), windows: list("clients"), workspaces: list("workspaces") };
+        let (windows, workspaces) = (Arc::clone(&fake.windows), Arc::clone(&fake.workspaces));
         let events = Self::recorded("hyprland", "events.txt");
         Self::stream(&instance.join(".socket2.sock"), events);
         let dispatchers: Value = serde_json::from_str(&Self::recorded("hyprland-0.57", "dispatch.json")).unwrap();
         fake.answer(&instance.join(".socket.sock"), move |request| {
             if request == "j/clients" {
                 return json!(*lock(&windows)).to_string();
+            }
+            if request == "j/workspaces" {
+                return json!(*lock(&workspaces)).to_string();
             }
             if let Some(query) = request.strip_prefix("j/") {
                 return Self::recorded("hyprland", &format!("{last}/{query}.json"));
@@ -95,6 +102,12 @@ impl FakeCompositor {
             window[field] = class.into();
         }
         windows.push(window);
+    }
+
+    pub(super) fn add_workspace(&self, address: &str, name: &str) {
+        let mut workspaces = lock(&self.workspaces);
+        let monitor = workspaces[0]["monitor"].clone();
+        workspaces.push(json!({"address": address, "type": "normal", "name": name, "monitor": monitor}));
     }
 
     pub(super) fn focusing(address: &str) -> String {
