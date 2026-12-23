@@ -681,15 +681,15 @@ merges land one by one, other threads' ready PRs get the `hold` label until
 the batch is in. Desktop test passes for a batch start once the CI runners
 `nova-1` and `nova-2` are idle.
 
-Everything a session makes for Nova on the desktop stays inside `~/Projects/Nova`;
+Everything a session makes for Nova on the desktop stays inside `~/Projects/Nova-Desktop/Nova`;
 never create a folder elsewhere in `~`, such as `~/Projects/nova-imp121`, even
 when a prompt names one. Scratch output (measurements, logs, screenshots,
-scripts, audit data) goes in the git-ignored `~/Projects/Nova/.scratch/<ticket>/`
+scripts, audit data) goes in the git-ignored `~/Projects/Nova-Desktop/Nova/.scratch/<ticket>/`
 (for example `.scratch/imp-121/`) or in a cloud session's scratchpad; never in
 the repo root. Anything the maintainer
 should keep goes in the PR or an artifact, and the session deletes its
 `.scratch/<ticket>/` when its work is done. Worktrees on the desktop go in
-`~/Projects/Nova/.claude/worktrees/<branch>`. A daily timer removes worktrees whose
+`~/Projects/Nova-Desktop/Nova/.claude/worktrees/<branch>`. A daily timer removes worktrees whose
 PR is merged or closed, and scratch nobody touched for a week.
 
 On the desktop, use `scripts/desktop/` rather than doing these steps by hand
