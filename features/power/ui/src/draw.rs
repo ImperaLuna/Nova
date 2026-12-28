@@ -141,7 +141,7 @@ impl Render for Menu {
             window.request_animation_frame();
         }
         let rows: Vec<AnyElement> = ENTRIES.iter().map(|entry| self.row(entry, now, window, cx)).collect();
-        let error = Theme::of(cx).error;
+        let error = Theme::of(cx).error_text();
         let problem = (!self.choice.problem.is_empty()).then(|| {
             div()
                 .w(problem_width() + PAD + LABEL_NUDGE + PAD)

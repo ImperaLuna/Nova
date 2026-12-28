@@ -1,5 +1,5 @@
 use crate::tokens::{
-    ACCENT_FILL_OPACITY, DIM_OPACITY, FG_DIM_OPACITY, FG_SOFT_OPACITY, GLASS_HIGHLIGHT_OPACITY,
+    ACCENT_FILL_OPACITY, DIM_OPACITY, ERROR_TEXT_SHARE, FG_DIM_OPACITY, FG_SOFT_OPACITY, GLASS_HIGHLIGHT_OPACITY,
     GLASS_INNER_LINE_OPACITY, GLASS_OPACITY, GLASS_OUTLINE_OPACITY, GLASS_RIM_OPACITY, HOVER_OPACITY, METER_OPACITY,
     OUTLINE_OPACITY, RAISED_OPACITY, SELECTED_OPACITY, SELECTED_QUIET_OPACITY, SHADOW_OPACITY, SURFACE_OPACITY,
     TRACK_OPACITY,
@@ -104,6 +104,10 @@ impl Theme {
 
     pub fn fg_disabled(&self) -> Hsla {
         self.fg.alpha(DIM_OPACITY)
+    }
+
+    pub fn error_text(&self) -> Hsla {
+        mix(self.fg, self.error, ERROR_TEXT_SHARE)
     }
 
     pub fn surface(&self) -> Hsla {
@@ -275,7 +279,7 @@ mod tests {
         assert_eq!(rgb(theme.tint(theme.error, 0.0)), rgb(theme.bg));
         assert_eq!(rgb(theme.tint(theme.error, 1.0)), rgb(theme.error));
         let half = rgb(theme.tint(theme.error, 0.5));
-        assert_eq!(half, [0x86, 0x38, 0x5A]);
+        assert_eq!(half, [0x73, 0x33, 0x3B]);
     }
 
     #[test]

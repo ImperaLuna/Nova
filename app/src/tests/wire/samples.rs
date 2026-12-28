@@ -443,7 +443,7 @@ pub(super) fn theme() -> Theme {
     let colors: Palette = serde_json::from_value(json!({
         "bg": "#1D1D1D", "bgAlt": "#393E46", "backdrop": "#000000", "glassTint": "#0A0807", "fg": "#FFF6EB",
         "primary": "#FD7014", "secondary": "#BE95FF", "onAccent": "#1D1D1D",
-        "info": "#00ADB5", "success": "#25BE6A", "warning": "#FAEB92", "error": "#EE5396",
+        "info": "#5B8DD9", "success": "#3E9E68", "warning": "#D3A934", "error": "#C94A5A",
         "swatch1": "#5988DB", "swatch2": "#E8650E", "swatch3": "#07A7A5", "swatch4": "#9067CC",
         "swatch5": "#029A43", "swatch6": "#049BE7", "swatch7": "#DD6098", "swatch8": "#9C7C02",
     }))
