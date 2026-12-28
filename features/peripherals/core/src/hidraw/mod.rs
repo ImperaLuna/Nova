@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 pub const LOOK_AGAIN: Duration = Duration::from_secs(60);
 const HOTPLUG_SETTLE: Duration = Duration::from_secs(1);
+pub const BUS_USB: u16 = 0x0003;
+pub const BUS_BLUETOOTH: u16 = 0x0005;
 const NODE_PREFIX: &str = "hidraw";
 const HID_NAME_KEY: &str = "HID_NAME=";
 
