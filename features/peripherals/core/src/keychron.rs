@@ -1,6 +1,6 @@
 use super::hidraw::channel::{Channel, Received};
 use super::hidraw::descriptor::has_usage;
-use super::hidraw::{Listing, Node, Protocol};
+use super::hidraw::{BUS_USB, Listing, Node, Protocol};
 use super::{Found, LOG_SOURCE, keychron_mouse};
 use nova_carrier::log::LogLevel;
 use nova_peripherals_api::{Battery, Peripheral, PeripheralKind, PeripheralLink, PeripheralSource};
@@ -42,7 +42,7 @@ impl Protocol for Keychron {
     const NAME: &'static str = "Keychron";
 
     fn reads(&self, node: &Node) -> bool {
-        has_usage(&node.descriptor, RAW_HID_PAGE, RAW_HID_USAGE) || keychron_mouse::reads(node)
+        node.bus == BUS_USB && (has_usage(&node.descriptor, RAW_HID_PAGE, RAW_HID_USAGE) || keychron_mouse::reads(node))
     }
 
     fn read(&self, node: &Node, mut channel: Channel, listing: &Listing) -> Option<String> {

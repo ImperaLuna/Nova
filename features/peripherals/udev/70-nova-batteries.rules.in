@@ -1,0 +1,9 @@
+# Nova's device batteries: lets the logged-in user open the hidraw nodes
+# novad reads batteries from, and no other, since a keyboard's or
+# receiver's other nodes carry what is typed. nova-battery-node answers
+# with novad's own check.
+#
+# 70-, not 99-: the uaccess tag must be set before 73-seat-late.rules
+# turns it into the seat user's ACL.
+ACTION!="remove", SUBSYSTEM=="hidraw", IMPORT{program}="@nova@/lib/udev/nova-battery-node $sys$devpath"
+ACTION!="remove", SUBSYSTEM=="hidraw", ENV{NOVA_BATTERY}=="1", TAG+="uaccess"

@@ -156,7 +156,8 @@
               # share/nova is what nova finds next to its binary (nova-paths),
               # copied in after the Rust build, so UI edits don't recompile nova.
               ''
-                install -Dm755 -t $out/bin ${bin}/bin/*
+                install -Dm755 -t $out/bin ${bin}/bin/nova
+                install -Dm755 -t $out/lib/udev ${bin}/bin/nova-battery-node
                 mkdir -p $out/share/nova
                 cp -r --no-preserve=mode ${
                   pkgs.lib.fileset.toSource {
@@ -169,7 +170,9 @@
                 substituteInPlace $out/lib/systemd/user/nova.service \
                   --replace-fail @nova@ $out/bin/nova
                 install -Dm644 ${./packaging/systemd/app-.service.d/nova.conf} $out/lib/systemd/user/app-.service.d/nova.conf
-                install -Dm644 -t $out/lib/udev/rules.d ${./features/peripherals/udev}/*.rules
+                install -Dm644 ${./features/peripherals/udev/70-nova-batteries.rules.in} $out/lib/udev/rules.d/70-nova-batteries.rules
+                substituteInPlace $out/lib/udev/rules.d/70-nova-batteries.rules \
+                  --replace-fail @nova@ $out
                 install -Dm644 ${./packaging/icon.svg} $out/share/icons/hicolor/scalable/apps/nova.svg
               '';
         };
