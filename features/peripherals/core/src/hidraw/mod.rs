@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 pub const LOOK_AGAIN: Duration = Duration::from_secs(60);
 const HOTPLUG_SETTLE: Duration = Duration::from_secs(1);
+pub const BUS_USB: u16 = 0x0003;
+pub const BUS_BLUETOOTH: u16 = 0x0005;
 const NODE_PREFIX: &str = "hidraw";
 const HID_NAME_KEY: &str = "HID_NAME=";
 
@@ -202,11 +204,8 @@ impl<P: Protocol> Hidraw<P> {
 
     fn nodes(&self) -> Vec<Node> {
         let Ok(entries) = std::fs::read_dir(self.sys_root.join("class/hidraw")) else { return Vec::new() };
-        let mut nodes: Vec<Node> = entries
-            .flatten()
-            .filter_map(|entry| node(&entry.path(), P::VENDOR))
-            .filter(|node| self.protocol.reads(node))
-            .collect();
+        let mut nodes: Vec<Node> =
+            entries.flatten().filter_map(|entry| node_read_by(&self.protocol, &entry.path())).collect();
         nodes.sort_by(|a, b| a.name.cmp(&b.name));
         nodes
     }
@@ -217,6 +216,10 @@ fn note_problem<P: Protocol>(problems: &mut HashMap<String, String>, name: &str,
         logger.warn(LOG_SOURCE, &format!("no batteries from {} node {name}: {problem}", P::NAME));
         problems.insert(name.to_owned(), problem);
     }
+}
+
+pub fn node_read_by<P: Protocol>(protocol: &P, entry: &Path) -> Option<Node> {
+    node(entry, P::VENDOR).filter(|node| protocol.reads(node))
 }
 
 fn node(entry: &Path, vendor: u16) -> Option<Node> {

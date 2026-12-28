@@ -113,8 +113,8 @@ in
     services = {
       # Device batteries: novad reads upowerd on the system bus,
       # HeadsetControl needs its udev rules to open headsets without root,
-      # and Nova's own rules let novad open Logitech's and Keychron's hidraw
-      # nodes.
+      # and Nova's own rule lets novad open the hidraw nodes it reads
+      # Logitech's and Keychron's batteries from.
       upower.enable = lib.mkIf (lib.elem "peripherals" on) (lib.mkDefault true);
 
       # Sound: novad follows PipeWire through the PulseAudio socket

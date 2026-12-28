@@ -3,7 +3,7 @@ mod device;
 mod protocol;
 
 use super::hidraw::channel::Channel;
-use super::hidraw::{Listing, Node, Protocol};
+use super::hidraw::{BUS_BLUETOOTH, BUS_USB, Listing, Node, Protocol};
 use super::{Found, LOG_SOURCE, UsbId};
 use device::{Conversation, Failure, Info, Ping};
 use nova_carrier::log::LogLevel;
@@ -16,8 +16,6 @@ const NOTICE_SETTLE: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(5);
 const MAX_MISSES: u32 = 3;
 const GENERIC_DRIVER: &str = "hid-generic";
-const HID_BUS_USB: u16 = 0x0003;
-const HID_BUS_BLUETOOTH: u16 = 0x0005;
 const LOGITECH: u16 = 0x046D;
 const ID_PREFIX: &str = "hidpp/";
 const CONNECTION_NOTICE: u8 = 0x41;
@@ -146,8 +144,8 @@ fn read_device(
     }
     let paired = index != protocol::OWN_INDEX;
     let link = match node.bus {
-        HID_BUS_BLUETOOTH => PeripheralLink::Bluetooth,
-        HID_BUS_USB if paired => PeripheralLink::Dongle,
+        BUS_BLUETOOTH => PeripheralLink::Bluetooth,
+        BUS_USB if paired => PeripheralLink::Dongle,
         _ => PeripheralLink::Wired,
     };
     let mut usb_ids: Vec<UsbId> =

@@ -20,7 +20,7 @@ use nova_peripherals_api::{
     Event, Peripheral, PeripheralKind, PeripheralLink, PeripheralSource, Peripherals as PeripheralsEvent,
 };
 use nova_session_bus::Bus;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -54,6 +54,10 @@ impl Sources {
             usb_devices: "/dev/bus/usb".into(),
         }
     }
+}
+
+pub fn reads_batteries_from(hidraw: &Path) -> bool {
+    hidraw::node_read_by(&hidpp::Hidpp, hidraw).is_some() || hidraw::node_read_by(&keychron::Keychron, hidraw).is_some()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

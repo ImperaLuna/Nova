@@ -1,10 +1,9 @@
 use super::UsbId;
+use super::hidraw::{BUS_BLUETOOTH, BUS_USB};
 use nova_peripherals_api::PeripheralLink;
 use std::path::Path;
 
 const BLUEZ_PREFIX: &str = "/org/bluez/";
-const HID_BUS_USB: u16 = 0x0003;
-const HID_BUS_BLUETOOTH: u16 = 0x0005;
 const MAX_DEPTH: usize = 16;
 
 #[derive(Debug, Default, PartialEq)]
@@ -31,15 +30,15 @@ pub fn locate(sys_root: &Path, native_path: &str) -> Location {
         ancestors.iter().any(|folder| folder.file_name().is_some_and(|name| is_adapter(&name.to_string_lossy())));
     let usb_device = ancestors.iter().find_map(|folder| usb_id(folder));
     let link = match own {
-        Some((bus, _)) if bus == HID_BUS_BLUETOOTH => Some(PeripheralLink::Bluetooth),
+        Some((bus, _)) if bus == BUS_BLUETOOTH => Some(PeripheralLink::Bluetooth),
         _ if through_adapter => Some(PeripheralLink::Bluetooth),
         _ if in_receiver => Some(PeripheralLink::Dongle),
-        Some((bus, _)) if bus == HID_BUS_USB => Some(PeripheralLink::Wired),
+        Some((bus, _)) if bus == BUS_USB => Some(PeripheralLink::Wired),
         _ if usb_device.is_some() => Some(PeripheralLink::Wired),
         _ => None,
     };
     let mut usb_ids = Vec::new();
-    if let Some((HID_BUS_USB, id)) = own {
+    if let Some((BUS_USB, id)) = own {
         usb_ids.push(id);
     }
     if let Some(id) = usb_device.filter(|id| !in_receiver && !usb_ids.contains(id)) {

@@ -10,13 +10,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::sync::mpsc::Receiver;
 use upower::{DEVICE_INTERFACE, UPOWER, UPOWER_PATH};
 use zbus::Connection;
 use zbus::interface;
 use zbus::wire::{OwnedObjectPath, OwnedVariant};
 
+mod access;
 mod hidpp;
 mod keychron;
 
