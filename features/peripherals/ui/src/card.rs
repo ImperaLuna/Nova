@@ -94,7 +94,7 @@ fn device_row(device: &Peripheral, fill: f32, opacity: f32, cx: &gpui::App) -> A
     let ink = match tone {
         Tone::Plain => theme.fg,
         Tone::Soft => theme.fg_soft(),
-        Tone::Low => theme.error,
+        Tone::Low => theme.error_text(),
     };
     let chip = device.link.map(|link| {
         div()

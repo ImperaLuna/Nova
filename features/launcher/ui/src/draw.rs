@@ -28,7 +28,7 @@ impl Render for Launcher {
             window.request_animation_frame();
         }
         let theme = Theme::of(cx);
-        let (dim, error) = (theme.fg_dim(), theme.error);
+        let (dim, error) = (theme.fg_dim(), theme.error_text());
         let pinned = self.shows_pinned(cx);
         let problem = (!self.problem.is_empty()).then(|| {
             let what = if self.in_files { "Couldn't open it" } else { "Couldn't start it" };

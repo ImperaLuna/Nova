@@ -60,7 +60,7 @@ pub fn battery_amount(notification: &Notification, battery: Battery, cx: &App) -
         .items_center()
         .gap(nova_look::tokens::GAP)
         .child(DeviceBattery::new(battery_fill(battery)).low(true))
-        .child(div().text_size(FONT_SIZE_SMALL).font_weight(WEIGHT_TITLE).text_color(theme.error).child(words))
+        .child(div().text_size(FONT_SIZE_SMALL).font_weight(WEIGHT_TITLE).text_color(theme.error_text()).child(words))
 }
 
 pub fn meter(share: f32, height: Pixels, cx: &App) -> Div {

@@ -1,6 +1,6 @@
 # Carbonfox, Nova's default theme. Mirrors modules/_lib/themes/carbonfox.nix
-# in nix-config, with upstream Carbonfox's green and red for success/error,
-# and a warmer white text made for Nova's smoked glass.
+# in nix-config, with calmer status colors and a warmer white text made for
+# Nova's smoked glass.
 #
 # A theme has a [dark] table and may have a [light] one. Each table sets
 # every color token exactly once (novad refuses missing or unknown ones).
@@ -24,10 +24,10 @@ secondary = "#BE95FF" # secondary accent, "needs a decision"
 onAccent = "#1D1D1D"  # text on solid accent fills
 
 # Status
-info = "#00ADB5"
-success = "#25BE6A"
-warning = "#FAEB92"
-error = "#EE5396"
+info = "#5B8DD9"
+success = "#3E9E68"
+warning = "#D3A934"
+error = "#C94A5A"
 
 # Swatches: distinct colors for things told apart by color (workspaces,
 # tags, graph lines), used in order
@@ -58,10 +58,10 @@ secondary = "#7A4FD0"
 onAccent = "#FFFFFF"
 
 # Status
-info = "#00838A"
+info = "#4676C0"
 success = "#167A43"
 warning = "#8A6D00"
-error = "#C8215F"
+error = "#B93B4D"
 
 # Swatches: distinct colors for things told apart by color (workspaces,
 # tags, graph lines), used in order

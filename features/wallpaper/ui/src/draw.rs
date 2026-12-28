@@ -219,7 +219,7 @@ impl Carousel {
             return None;
         }
         let theme = Theme::of(cx);
-        let (fg, dim, error, surface) = (theme.fg, theme.fg_dim(), theme.error, theme.surface());
+        let (fg, dim, error, surface) = (theme.fg, theme.fg_dim(), theme.error_text(), theme.surface());
         let (card_width, card_height) = self.card_size();
         let several = self.deck.screens.len() > 1;
         let (name, color) = if self.problem.is_empty() {

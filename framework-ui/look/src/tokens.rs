@@ -18,6 +18,7 @@ tokens! {
     FG_DIM_OPACITY: ratio = 0.66;
     FG_SOFT_OPACITY: ratio = 0.72;
     DIM_OPACITY: ratio = 0.5;
+    ERROR_TEXT_SHARE: ratio = 0.7;
 
     SURFACE_OPACITY: ratio = 0.75;
     RAISED_OPACITY: ratio = 0.09;

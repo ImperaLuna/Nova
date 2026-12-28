@@ -162,7 +162,7 @@ impl NetworkPage {
         let failed = logic::failed(network, &net.ssid);
         let row = LinkRow::new(("network", hash(&ssid)), ssid.clone(), wifi_icon(net.strength, theme.fg))
             .subtitle(logic::network_line(network, net))
-            .subtitle_color(if failed { theme.error } else { theme.fg_dim() })
+            .subtitle_color(if failed { theme.error_text() } else { theme.fg_dim() })
             .role(net.connected.then(|| logic::role(network, LinkKind::Wifi)))
             .selected(net.connected)
             .clickable(joinable)
@@ -218,7 +218,9 @@ impl NetworkPage {
             .mr(PAD)
             .gap(ICON_GAP)
             .when(self.wrong, |row| {
-                row.child(div().pr(GAP).text_size(FONT_SIZE_SMALL).text_color(theme.error).child("Wrong password"))
+                row.child(
+                    div().pr(GAP).text_size(FONT_SIZE_SMALL).text_color(theme.error_text()).child("Wrong password"),
+                )
             })
             .child(PromptButton::new("cancel", "Cancel").on_click({
                 let page = page.clone();

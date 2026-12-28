@@ -312,7 +312,7 @@ fn row(look: RowLook, cx: &App) -> gpui::Stateful<gpui::Div> {
     let theme = Theme::of(cx);
     let ink = match look.ink {
         Ink::Plain => theme.fg,
-        Ink::Quit => theme.error,
+        Ink::Quit => theme.error_text(),
         Ink::Quiet => theme.fg_dim(),
     };
     let mark =

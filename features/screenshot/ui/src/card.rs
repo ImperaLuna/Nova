@@ -316,7 +316,7 @@ fn draw_buttons(
         .map(|(button, glyph, label)| {
             let button = *button;
             let lit = hovered == Some(button);
-            let ink = if lit && button == DELETE { theme.error } else { theme.fg };
+            let ink = if lit && button == DELETE { theme.error_text() } else { theme.fg };
             let (this, capture) = (this.clone(), capture.clone());
             div()
                 .id(*label)

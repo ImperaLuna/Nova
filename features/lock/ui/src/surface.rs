@@ -129,7 +129,7 @@ fn draw(prompt: &Prompt, look: &Look, cx: &App) -> Div {
     let message = div()
         .h(FONT_SIZE_SMALL * LINE_HEIGHT_WRAPPED)
         .text_size(FONT_SIZE_SMALL)
-        .text_color(if prompt.failed { theme.error } else { theme.fg_dim() })
+        .text_color(if prompt.failed { theme.error_text() } else { theme.fg_dim() })
         .children(prompt.message);
     div()
         .flex()
