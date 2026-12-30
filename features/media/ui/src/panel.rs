@@ -10,7 +10,7 @@ use gpui::DisplayId;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, Div, Entity, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, SharedString, Styled, Task,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, SharedString, Stateful, Styled, Task,
     WeakEntity, Window, canvas, div, relative,
 };
 use nova_look::tokens::{
@@ -174,6 +174,7 @@ impl MediaPanel {
         let around = (SEEK_ROOM - TRACK) / 2.0;
         let (rest_top, lifted_top) = ((SEEK_ROOM - TRACK) / 2.0, (SEEK_ROOM - TRACK_HOVER) / 2.0);
         let mut line = div()
+            .id("media-seek-line")
             .absolute()
             .left_0()
             .right_0()
@@ -183,6 +184,7 @@ impl MediaPanel {
             .bg(track)
             .child(div().h_full().w(relative(fraction)).rounded_full().bg(meter));
         let mut knob = div()
+            .id("media-seek-knob")
             .absolute()
             .top((SEEK_ROOM - KNOB) / 2.0)
             .left(relative(fraction))
@@ -248,10 +250,11 @@ fn follow_drag(panel: WeakEntity<MediaPanel>, window: &mut Window) {
     });
 }
 
-fn round_button(icon: Icon, size: Pixels, filled: bool, enabled: bool, cx: &App) -> Div {
+fn round_button(id: &'static str, icon: Icon, filled: bool, enabled: bool, cx: &App) -> Stateful<Div> {
     let theme = Theme::of(cx);
     let (primary, accent, hover) = (theme.primary, theme.accent_fill(), theme.hover());
-    let button = div().size(size).flex_none().rounded_full().flex().items_center().justify_center().child(icon);
+    let size = if filled { PLAY } else { CONTROL };
+    let button = div().id(id).size(size).flex_none().rounded_full().flex().items_center().justify_center().child(icon);
     let button = if filled { button.bg(accent) } else { button };
     if !enabled {
         return button.opacity(DISABLED_OPACITY);
@@ -264,9 +267,9 @@ fn controls(model: &Entity<NowPlaying>, player: &MediaPlayer, cx: &App) -> Div {
     let theme = Theme::of(cx);
     let (fg, on_accent) = (theme.fg, theme.on_accent);
     let playing = logic::playing(Some(player));
-    let button = |icon: Glyph, fill: Glyph, action: MediaAction, enabled: bool| {
+    let button = |id: &'static str, (icon, fill): (Glyph, Glyph), action: MediaAction, enabled: bool| {
         let model = model.clone();
-        round_button(Icon::new(icon).filled(fill).size(CONTROL_ICON).color(fg), CONTROL, false, enabled, cx).when(
+        round_button(id, Icon::new(icon).filled(fill).size(CONTROL_ICON).color(fg), false, enabled, cx).when(
             enabled,
             move |button| {
                 button.on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _, cx: &mut App| {
@@ -277,24 +280,28 @@ fn controls(model: &Entity<NowPlaying>, player: &MediaPlayer, cx: &App) -> Div {
     };
     let solid = if playing { Glyph::PAUSE_SOLID } else { Glyph::PLAY_SOLID };
     let can_play = if playing { player.can_pause } else { player.can_play };
-    let play =
-        {
-            let model = model.clone();
-            round_button(Icon::new(solid).filled(solid).size(PLAY_ICON).color(on_accent), PLAY, true, can_play, cx)
-                .when(can_play, move |button| {
-                    button.on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _, cx: &mut App| {
-                        model.read(cx).control(MediaAction::PlayPause, cx);
-                    })
+    let play = {
+        let model = model.clone();
+        round_button("media-play", Icon::new(solid).filled(solid).size(PLAY_ICON).color(on_accent), true, can_play, cx)
+            .when(can_play, move |button| {
+                button.on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _, cx: &mut App| {
+                    model.read(cx).control(MediaAction::PlayPause, cx);
                 })
-        };
+            })
+    };
     div()
         .flex()
         .justify_center()
         .items_center()
         .gap(CONTROL_GAP)
-        .child(button(Glyph::SKIP_PREVIOUS, Glyph::SKIP_PREVIOUS_FILL, MediaAction::Previous, player.can_previous))
+        .child(button(
+            "media-previous",
+            (Glyph::SKIP_PREVIOUS, Glyph::SKIP_PREVIOUS_FILL),
+            MediaAction::Previous,
+            player.can_previous,
+        ))
         .child(play)
-        .child(button(Glyph::SKIP_NEXT, Glyph::SKIP_NEXT_FILL, MediaAction::Next, player.can_next))
+        .child(button("media-next", (Glyph::SKIP_NEXT, Glyph::SKIP_NEXT_FILL), MediaAction::Next, player.can_next))
 }
 
 fn chip_row(model: &Entity<NowPlaying>, current: &MediaPlayer, chips: Vec<MediaPlayer>, cx: &App) -> Div {
@@ -314,6 +321,7 @@ fn chip_row(model: &Entity<NowPlaying>, current: &MediaPlayer, chips: Vec<MediaP
                 .child(SharedString::from(logic::app_name(&chip).to_owned()));
             let (model, id) = (model.clone(), chip.id.clone());
             let face = div()
+                .id(SharedString::from(chip.id.clone()))
                 .h(CHIP_HEIGHT)
                 .px(CHIP_PAD)
                 .flex_none()
@@ -335,7 +343,7 @@ fn chip_row(model: &Entity<NowPlaying>, current: &MediaPlayer, chips: Vec<MediaP
     div().w_full().flex().flex_wrap().gap(CHIP_GAP).children(chips)
 }
 
-fn go_to(player: &MediaPlayer, workspace: &str, screen: DisplayId, cx: &App) -> Div {
+fn go_to(player: &MediaPlayer, workspace: &str, screen: DisplayId, cx: &App) -> Stateful<Div> {
     let theme = Theme::of(cx);
     let (fg, dim, raised, selected) = (theme.fg, theme.fg_dim(), theme.surface_raised(), theme.selected());
     let name = logic::app_name(player);
@@ -349,6 +357,7 @@ fn go_to(player: &MediaPlayer, workspace: &str, screen: DisplayId, cx: &App) -> 
     });
     let id = player.id.clone();
     div()
+        .id(GO_TO_GROUP)
         .group(GO_TO_GROUP)
         .mx(-ROW_INSET)
         .h(ROW_HEIGHT)

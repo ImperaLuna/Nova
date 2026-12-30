@@ -24,7 +24,7 @@ use std::time::Instant;
 
 pub const NAME: &str = "ai-usage";
 
-const ROW_GROUP: &str = "ai-usage-row";
+const ROW: &str = "ai-usage-row";
 
 pub struct UsagePanel {
     screen: Screen,
@@ -220,7 +220,8 @@ impl Render for UsagePanel {
         let rows: Vec<AnyElement> = usage
             .iter()
             .flat_map(others)
-            .map(|provider| self.other(&self.summary_of(Some(provider)), &theme, cx))
+            .enumerate()
+            .map(|(at, provider)| self.other(at, &self.summary_of(Some(provider)), &theme, cx))
             .collect();
         div()
             .size_full()
@@ -277,12 +278,12 @@ impl UsagePanel {
             .children(plan)
     }
 
-    fn other(&self, info: &Summary, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn other(&self, at: usize, info: &Summary, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let provider: Option<AiProvider> = info.provider;
         let ink = if info.state == UsageState::Unavailable { theme.fg.opacity(DIM_OPACITY) } else { theme.fg };
         let hover = theme.hover();
         div()
-            .group(ROW_GROUP)
+            .id((ROW, at))
             .h(ROW_HEIGHT)
             .mx(-ROW_INSET)
             .px(ROW_INSET)
