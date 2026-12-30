@@ -38,7 +38,7 @@ pub(super) fn desktop() -> Desktop {
 }
 
 pub(super) fn ai_usage() -> nova_ai_usage_api::AiUsage {
-    use nova_ai_usage_api::{AiProvider, AiUsage, ProviderUsage, UsageLimit, UsageState, UsageWindow};
+    use nova_ai_usage_api::{AiProvider, AiUsage, Credit, ProviderUsage, UsageLimit, UsageState, UsageWindow};
     AiUsage {
         shown: AiProvider::Claude,
         providers: vec![
@@ -54,6 +54,7 @@ pub(super) fn ai_usage() -> nova_ai_usage_api::AiUsage {
                     },
                     UsageLimit { window: UsageWindow::Weekly, percent: 61, resets_at: None },
                 ],
+                credit: None,
                 hint: None,
             },
             ProviderUsage {
@@ -61,7 +62,16 @@ pub(super) fn ai_usage() -> nova_ai_usage_api::AiUsage {
                 state: UsageState::Unavailable,
                 plan: None,
                 limits: vec![],
+                credit: None,
                 hint: Some("No Codex sessions yet.".into()),
+            },
+            ProviderUsage {
+                provider: AiProvider::OpenRouter,
+                state: UsageState::Ready,
+                plan: None,
+                limits: vec![],
+                credit: Some(Credit { left_cents: 1240, today_cents: 42, week_cents: 318, month_cents: 760 }),
+                hint: None,
             },
         ],
     }

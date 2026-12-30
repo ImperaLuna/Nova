@@ -28,9 +28,11 @@ pub fn panel_height(summary: &Summary, others: usize, message_lines: usize) -> P
     } else {
         caption_line() * LINE_HEIGHT_WRAPPED * message_lines.max(1) as f32
     };
+    let credit = summary.credit.as_ref();
+    let named = main.is_some() || credit.is_some();
     let primary = stacked(
         &[
-            main.map_or(px(0.0), |_| caption),
+            if named { caption } else { px(0.0) },
             main.map_or(px(0.0), |_| METER_HEIGHT),
             lone_reset.map_or(px(0.0), |_| caption),
             message,
@@ -41,7 +43,8 @@ pub fn panel_height(summary: &Summary, others: usize, message_lines: usize) -> P
         let reset = if second.reset.is_empty() { px(0.0) } else { caption };
         stacked(&[body_line(), METER_HEIGHT_SMALL, reset], GAP)
     });
-    let details = stacked(&[primary, second], SECTION_GAP);
+    let spent = credit.map_or(px(0.0), |credit| stacked(&credit.spent.each_ref().map(|_| body_line()), GAP));
+    let details = stacked(&[primary, second, spent], SECTION_GAP);
     let others = px(1.0) + (GAP + ROW_HEIGHT) * others as f32;
     BAR_HEIGHT + GAP + LINE_HEIGHT_HERO + details + SECTION_GAP + others + PANEL_PAD_BOTTOM
 }
@@ -49,7 +52,7 @@ pub fn panel_height(summary: &Summary, others: usize, message_lines: usize) -> P
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::usage::Row;
+    use crate::usage::{CreditRows, Row, Unit};
     use nova_ai_usage_api::UsageState;
 
     fn row(reset: &str) -> Row {
@@ -64,7 +67,9 @@ mod tests {
             state: UsageState::Ready,
             main,
             second,
+            credit: None,
             hero: String::new(),
+            unit: Unit::None,
             message: message.to_owned(),
         }
     }
@@ -93,6 +98,16 @@ mod tests {
         let without = summary(Some(row("")), None, "");
         let grown = panel_height(&lone, 1, 1) - panel_height(&without, 1, 1);
         assert!((grown - (GAP + caption_line())).abs() < px(0.001), "{grown:?}");
+    }
+
+    #[test]
+    fn spending_stacks_under_the_credit() {
+        let spent = ["Today", "This week", "This month"].map(|name| (name, String::new()));
+        let credit = CreditRows { name: "Credit left", warn: false, spent };
+        let with = Summary { credit: Some(credit), ..summary(None, None, "") };
+        let grown = panel_height(&with, 1, 1) - panel_height(&summary(None, None, ""), 1, 1);
+        let expected = caption_line() + SECTION_GAP + body_line() * 3.0 + GAP * 2.0;
+        assert!((grown - expected).abs() < px(0.001), "{grown:?}");
     }
 
     #[test]

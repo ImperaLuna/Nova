@@ -23,7 +23,7 @@
 
 [package]
 name = "nova-ai-usage"
-description = "AI plan usage: reads Claude's and Codex's limits from their status line, session files and usage endpoints"
+description = "AI usage: reads Claude's and Codex's plan limits from their status line, session files and usage endpoints, and OpenRouter's credit"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

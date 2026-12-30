@@ -11,8 +11,18 @@ fn fake_endpoint_gated(
     body: &'static str,
     gate: Option<std::sync::mpsc::Receiver<()>>,
 ) -> (String, Arc<Mutex<Vec<String>>>) {
+    let (address, requests) = fake_server(move |_| {
+        if let Some(gate) = &gate {
+            gate.recv().unwrap();
+        }
+        body.to_owned()
+    });
+    (format!("{address}/usage"), requests)
+}
+
+fn fake_server(answer: impl Fn(&str) -> String + Send + 'static) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/usage", listener.local_addr().unwrap());
+    let url = format!("http://{}", listener.local_addr().unwrap());
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&requests);
     std::thread::spawn(move || {
@@ -21,10 +31,8 @@ fn fake_endpoint_gated(
             let mut head = String::new();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             while reader.read_line(&mut head).unwrap() > 2 {}
-            seen.lock().unwrap().push(head);
-            if let Some(gate) = &gate {
-                gate.recv().unwrap();
-            }
+            seen.lock().unwrap().push(head.clone());
+            let body = answer(&head);
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
@@ -442,4 +450,82 @@ fn ai_usage_commands_say_when_the_feature_is_off() {
     assert_eq!(reply["error"], "the ai-usage feature isn't ready (see `nova status`)");
     client.request(2, "subscribe", Some(json!({"topics": ["ai_usage"]})));
     assert_eq!(client.request(3, "ping", None)["result"], "pong", "no ai_usage event without the feature");
+}
+
+const OPENROUTER_LISTED: &str = "[ai-usage]\nproviders = [\"openrouter\", \"claude\"]\n";
+const KEYS_ON_THE_FIRST_PAGE: usize = 100;
+
+fn openrouter_answer(head: &str) -> String {
+    let key = |usage: f64| json!({"usage": 90.0, "usage_daily": usage, "usage_weekly": usage, "usage_monthly": usage});
+    let answer = if head.starts_with("GET /credits ") {
+        json!({"data": {"total_credits": 100.5, "total_usage": 88.1}})
+    } else if head.contains("offset=0 ") {
+        json!({"data": vec![key(0.01); KEYS_ON_THE_FIRST_PAGE]})
+    } else {
+        json!({"data": [{"usage": 9.0, "usage_daily": 0.0, "usage_weekly": 0.5, "usage_monthly": 6.6}]})
+    };
+    answer.to_string()
+}
+
+fn openrouter_key(root: &Path, url: &str) {
+    let path = root.join("openrouter-key");
+    std::fs::write(&path, "sk-or-v1-test\n").unwrap();
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    std::fs::write(root.join("openrouter-url"), url).unwrap();
+}
+
+#[test]
+fn openrouter_credit_adds_up_every_key() {
+    let (url, requests) = fake_server(openrouter_answer);
+    let novad = TestDaemon::with_ai_usage("ai-usage-openrouter", |root| {
+        openrouter_key(root, &url);
+        std::fs::write(root.join("../config/config.toml"), OPENROUTER_LISTED).unwrap();
+    });
+    let usage = novad.connect().subscribe_usage();
+    assert_eq!(usage["shown"], "openrouter", "the first one listed");
+    let openrouter = provider(&usage, "openrouter");
+    assert_eq!(openrouter["state"], "ready", "{openrouter}");
+    assert_eq!(
+        openrouter["credit"],
+        json!({"left_cents": 1240, "today_cents": 100, "week_cents": 150, "month_cents": 760})
+    );
+    let heads = requests.lock().unwrap().clone();
+    assert_eq!(heads.len(), 3, "{heads:?}");
+    assert!(heads.iter().all(|head| head.to_lowercase().contains("authorization: bearer sk-or-v1-test\r\n")));
+    assert!(heads[1].contains("include_disabled=true&include_expired=true&offset=0 "), "{heads:?}");
+    assert!(!usage.to_string().contains("sk-or"), "{usage}");
+}
+
+#[test]
+fn openrouter_without_a_key_says_how_to_make_one() {
+    let novad = TestDaemon::with_ai_usage("ai-usage-openrouter-no-key", |root| {
+        std::fs::write(root.join("../config/config.toml"), OPENROUTER_LISTED).unwrap();
+    });
+    let usage = novad.connect().subscribe_usage();
+    let openrouter = provider(&usage, "openrouter");
+    assert_eq!(openrouter["state"], "unavailable");
+    assert!(openrouter["hint"].as_str().unwrap().contains("read-only management key"), "{openrouter}");
+}
+
+#[test]
+fn a_provider_that_is_not_listed_is_left_alone() {
+    let (url, requests) = fake_endpoint(CODEX_ANSWER);
+    let mut day = PathBuf::new();
+    let novad = TestDaemon::with_ai_usage("ai-usage-codex-unlisted", |root| {
+        codex_sign_in(root, &url);
+        day = codex_day(root);
+        std::fs::write(day.join("rollout-a.jsonl"), codex_line(1, 8) + "\n").unwrap();
+        std::fs::create_dir_all(root.join("state")).unwrap();
+        std::fs::write(root.join("state/ai-usage.json"), r#"{"shown":"codex"}"#).unwrap();
+        let config = "[ai-usage]\nproviders = [\"claude\"]\ncodex-usage-endpoint = true\n";
+        std::fs::write(root.join("../config/config.toml"), config).unwrap();
+    });
+    let mut client = novad.connect();
+    let usage = client.subscribe_usage();
+    assert_eq!(usage["shown"], "claude", "not the pick from when Codex was listed");
+    assert_eq!(usage["providers"].as_array().unwrap().len(), 1, "{usage}");
+    let reply = client.request(2, "show_ai_usage", Some(json!({"provider": "codex"})));
+    assert!(reply["error"].as_str().unwrap().contains("isn't in the providers"), "{reply}");
+    nova_test_support::settle(Duration::from_millis(300));
+    assert!(requests.lock().unwrap().is_empty());
 }

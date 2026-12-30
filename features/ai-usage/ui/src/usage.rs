@@ -1,9 +1,11 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use nova_ai_usage_api::{AiProvider, AiUsage, ProviderUsage, UsageState, UsageWindow};
+use nova_ai_usage_api::{AiProvider, AiUsage, Credit, ProviderUsage, UsageState, UsageWindow};
 use nova_look::span::{DAY_MINUTES, minutes};
 
 pub const WARN_PERCENT: u8 = 80;
+pub const WARN_CREDIT_CENTS: i64 = 500;
+const WHOLE_DOLLARS_FROM_CENTS: i64 = 1000 * 100;
 
 const MINUTE_MS: i64 = 60 * 1000;
 const DAY_MS: i64 = DAY_MINUTES * MINUTE_MS;
@@ -18,6 +20,20 @@ pub struct Row {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditRows {
+    pub name: &'static str,
+    pub warn: bool,
+    pub spent: [(&'static str, String); 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    None,
+    Before(&'static str),
+    After(&'static str),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub provider: Option<AiProvider>,
     pub name: &'static str,
@@ -25,17 +41,27 @@ pub struct Summary {
     pub state: UsageState,
     pub main: Option<Row>,
     pub second: Option<Row>,
+    pub credit: Option<CreditRows>,
     pub hero: String,
+    pub unit: Unit,
     pub message: String,
 }
 
 impl Summary {
     pub fn hero_with_unit(&self) -> String {
-        if self.main.is_some() { format!("{}%", self.hero) } else { self.hero.clone() }
+        match self.unit {
+            Unit::None => self.hero.clone(),
+            Unit::Before(unit) => format!("{unit}{}", self.hero),
+            Unit::After(unit) => format!("{}{unit}", self.hero),
+        }
     }
 
     pub fn warn(&self) -> bool {
-        self.main.as_ref().is_some_and(|row| row.warn)
+        self.main.as_ref().is_some_and(|row| row.warn) || self.credit.as_ref().is_some_and(|credit| credit.warn)
+    }
+
+    pub fn has_number(&self) -> bool {
+        self.unit != Unit::None
     }
 
     pub fn has_indicator(&self) -> bool {
@@ -51,6 +77,42 @@ pub fn provider_name(provider: AiProvider) -> &'static str {
     match provider {
         AiProvider::Claude => "Claude",
         AiProvider::Codex => "Codex",
+        AiProvider::OpenRouter => "OpenRouter",
+    }
+}
+
+fn checking(provider: Option<AiProvider>) -> &'static str {
+    match provider {
+        Some(AiProvider::OpenRouter) => "Checking your credit…",
+        _ => "Checking your plan limits…",
+    }
+}
+
+fn amount(cents: i64) -> String {
+    let cents = cents.unsigned_abs();
+    if cents >= WHOLE_DOLLARS_FROM_CENTS.unsigned_abs() {
+        return (cents / 100).to_string();
+    }
+    format!("{}.{:02}", cents / 100, cents % 100)
+}
+
+fn dollar_sign(cents: i64) -> &'static str {
+    if cents < 0 { "-$" } else { "$" }
+}
+
+fn dollars(cents: i64) -> String {
+    format!("{}{}", dollar_sign(cents), amount(cents))
+}
+
+fn credit_rows(credit: Credit) -> CreditRows {
+    CreditRows {
+        name: "Credit left",
+        warn: credit.left_cents < WARN_CREDIT_CENTS,
+        spent: [
+            ("Today", dollars(credit.today_cents)),
+            ("This week", dollars(credit.week_cents)),
+            ("This month", dollars(credit.month_cents)),
+        ],
     }
 }
 
@@ -94,15 +156,17 @@ pub fn summarize(provider: Option<&ProviderUsage>, now: Timestamp, zone: &TimeZo
         reset: reset_text(limit.resets_at.as_deref(), now, zone),
     });
     let (main, second) = (rows.next(), rows.next());
-    let hero = match (&main, state) {
-        (Some(main), _) => main.percent.to_string(),
-        (None, UsageState::Loading) => "…".to_owned(),
-        (None, _) => "–".to_owned(),
+    let credit = provider.filter(|_| state == UsageState::Ready).and_then(|provider| provider.credit);
+    let (hero, unit) = match (&main, credit, state) {
+        (Some(main), ..) => (main.percent.to_string(), Unit::After("%")),
+        (None, Some(credit), _) => (amount(credit.left_cents), Unit::Before(dollar_sign(credit.left_cents))),
+        (None, None, UsageState::Loading) => ("…".to_owned(), Unit::None),
+        (None, None, _) => ("–".to_owned(), Unit::None),
     };
-    let message = match (&main, state) {
-        (Some(_), _) => String::new(),
-        (None, UsageState::Loading) => "Checking your plan limits…".to_owned(),
-        (None, _) => provider.and_then(|provider| provider.hint.clone()).unwrap_or_default(),
+    let message = match (unit, state) {
+        (Unit::Before(_) | Unit::After(_), _) => String::new(),
+        (Unit::None, UsageState::Loading) => checking(provider.map(|provider| provider.provider)).to_owned(),
+        (Unit::None, _) => provider.and_then(|provider| provider.hint.clone()).unwrap_or_default(),
     };
     Summary {
         provider: provider.map(|provider| provider.provider),
@@ -111,7 +175,9 @@ pub fn summarize(provider: Option<&ProviderUsage>, now: Timestamp, zone: &TimeZo
         state,
         main,
         second,
+        credit: credit.map(credit_rows),
         hero,
+        unit,
         message,
     }
 }
@@ -150,6 +216,7 @@ mod tests {
                         limit(UsageWindow::Session, 42, "2026-10-23T10:14:00Z"),
                         limit(UsageWindow::Weekly, 61, "2026-10-27T03:00:00Z"),
                     ],
+                    credit: None,
                     hint: None,
                 },
                 ProviderUsage {
@@ -157,6 +224,7 @@ mod tests {
                     state: UsageState::Ready,
                     plan: Some("Pro".to_owned()),
                     limits: vec![limit(UsageWindow::Weekly, 84, "2026-10-29T10:20:00Z")],
+                    credit: None,
                     hint: None,
                 },
             ],
@@ -230,12 +298,49 @@ mod tests {
             state: UsageState::Unavailable,
             plan: None,
             limits: vec![limit(UsageWindow::Weekly, 10, "2026-10-29T10:20:00Z")],
+            credit: None,
             hint: Some("Sign in to Codex".to_owned()),
         };
         let summary = summarize(Some(&unavailable), now(), &TimeZone::UTC);
         assert_eq!((summary.hero.as_str(), summary.main.as_ref()), ("–", None));
         assert_eq!(summary.message, "Sign in to Codex");
         assert!(summary.has_indicator());
+    }
+
+    fn openrouter(left_cents: i64) -> ProviderUsage {
+        ProviderUsage {
+            provider: AiProvider::OpenRouter,
+            state: UsageState::Ready,
+            plan: None,
+            limits: vec![],
+            credit: Some(Credit { left_cents, today_cents: 42, week_cents: 318, month_cents: 123_456 }),
+            hint: None,
+        }
+    }
+
+    #[test]
+    fn openrouter_shows_dollars() {
+        let summary = summarize(Some(&openrouter(1240)), now(), &TimeZone::UTC);
+        assert_eq!((summary.name, summary.hero.as_str()), ("OpenRouter", "12.40"));
+        assert_eq!(summary.hero_with_unit(), "$12.40");
+        assert!(summary.has_number() && !summary.has_indicator());
+        assert_eq!((summary.main, summary.message.as_str()), (None, ""));
+        let spent = summary.credit.unwrap().spent.map(|(name, spent)| format!("{name} {spent}"));
+        assert_eq!(spent, ["Today $0.42", "This week $3.18", "This month $1234"]);
+    }
+
+    #[test]
+    fn credit_warns_below_five_dollars_and_can_be_owed() {
+        let of = |cents| summarize(Some(&openrouter(cents)), now(), &TimeZone::UTC);
+        assert!(!of(500).warn());
+        assert!(of(499).warn());
+        assert_eq!(of(-25).hero_with_unit(), "-$0.25");
+    }
+
+    #[test]
+    fn openrouter_says_it_checks_the_credit() {
+        let loading = ProviderUsage { state: UsageState::Loading, credit: None, ..openrouter(0) };
+        assert_eq!(summarize(Some(&loading), now(), &TimeZone::UTC).message, "Checking your credit…");
     }
 
     #[test]

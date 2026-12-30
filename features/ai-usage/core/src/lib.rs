@@ -5,9 +5,10 @@ mod codex;
 mod codex_api;
 mod config;
 mod endpoint;
+mod openrouter;
 
 pub use claude::limits_from_statusline;
-pub use config::AiUsageConfig;
+pub use config::{AiUsageConfig, Providers};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use claude_desktop::{entry_name as claude_desktop_entry, write_unsealed_config as write_claude_desktop_config};
@@ -20,7 +21,7 @@ pub fn claude_desktop_in(config_home: &Path) -> claude_desktop::Desktop {
 use codex::CodexUsage;
 use endpoint::Problem;
 use jiff::Timestamp;
-use nova_ai_usage_api::{AiProvider, AiUsage, Event, ProviderUsage, UsageLimit, UsageState};
+use nova_ai_usage_api::{AiProvider, AiUsage, Credit, Event, ProviderUsage, UsageLimit, UsageState};
 use nova_base::backoff::Backoff;
 use nova_base::{lock, state_file};
 use nova_hub::{ClientId, Hub};
@@ -54,6 +55,8 @@ pub struct Paths {
     pub claude_desktop: Option<claude_desktop::Desktop>,
     pub claude_usage_url: String,
     pub codex_usage_url: String,
+    pub openrouter_key: PathBuf,
+    pub openrouter_url: String,
 }
 
 impl Paths {
@@ -72,11 +75,14 @@ impl Paths {
                 .or_else(claude_desktop::Desktop::default_location),
             claude_usage_url: claude_api::USAGE_URL.into(),
             codex_usage_url: codex_api::USAGE_URL.into(),
+            openrouter_key: openrouter::default_key_file(),
+            openrouter_url: openrouter::API_URL.into(),
         }
     }
 }
 
 pub struct Usage {
+    providers: Providers,
     state: Mutex<State>,
     hub: Arc<Hub>,
     logger: Arc<Logger>,
@@ -92,6 +98,7 @@ struct State {
     claude_problem: Option<String>,
     claude_endpoint: bool,
     codex: Codex,
+    openrouter: OpenRouter,
     claude_reported: Option<Instant>,
     sent: Option<AiUsage>,
 }
@@ -112,6 +119,12 @@ enum Codex {
     Found(CodexUsage),
 }
 
+enum OpenRouter {
+    Loading,
+    Unavailable(String),
+    Found(Credit),
+}
+
 enum Wake {
     Changed,
     CodexLog(PathBuf),
@@ -121,6 +134,12 @@ enum Wake {
 enum Endpoint {
     Claude { credentials: Option<PathBuf>, desktop: Option<claude_desktop::Desktop>, url: String },
     Codex { auth: Option<PathBuf>, url: String },
+    OpenRouter { key: PathBuf, url: String },
+}
+
+enum Answer {
+    Limits(Vec<UsageLimit>, Option<String>),
+    Credit(Credit),
 }
 
 impl Endpoint {
@@ -128,23 +147,29 @@ impl Endpoint {
         match self {
             Endpoint::Claude { .. } => AiProvider::Claude,
             Endpoint::Codex { .. } => AiProvider::Codex,
+            Endpoint::OpenRouter { .. } => AiProvider::OpenRouter,
         }
     }
 
-    fn ask(&self, stopped: &dyn Fn() -> bool) -> Result<(Vec<UsageLimit>, Option<String>), Problem> {
+    fn ask(&self, stopped: &dyn Fn() -> bool) -> Result<Answer, Problem> {
         let unless_stopped = || if stopped() { Err(Problem::Stopped) } else { Ok(()) };
         match self {
             Endpoint::Claude { credentials, desktop, url } => {
                 let token = claude_token(credentials.as_deref(), desktop.as_ref(), stopped)?;
                 unless_stopped()?;
-                claude_api::fetch(url, &token).map(|limits| (limits, token.plan))
+                claude_api::fetch(url, &token).map(|limits| Answer::Limits(limits, token.plan))
             }
             Endpoint::Codex { auth: Some(path), url } => {
                 let token = codex_api::read_token(path)?;
                 unless_stopped()?;
-                codex_api::fetch(url, &token)
+                codex_api::fetch(url, &token).map(|(limits, plan)| Answer::Limits(limits, plan))
             }
             Endpoint::Codex { auth: None, .. } => Err(Problem::SignedOut),
+            Endpoint::OpenRouter { key, url } => {
+                let key = openrouter::read_key(key)?;
+                unless_stopped()?;
+                openrouter::fetch(url, &key, stopped).map(Answer::Credit)
+            }
         }
     }
 }
@@ -177,25 +202,16 @@ impl Usage {
             Err(_) => Saved::default(),
         };
         let (wake, wakes) = mpsc::channel();
-        let mut endpoints = Vec::new();
-        if config.claude_usage_endpoint {
-            endpoints.push(Endpoint::Claude {
-                credentials: paths.claude_credentials,
-                desktop: paths.claude_desktop,
-                url: paths.claude_usage_url,
-            });
-        }
-        if config.codex_usage_endpoint {
-            let auth = paths.codex_home.as_deref().map(codex_api::auth_file);
-            endpoints.push(Endpoint::Codex { auth, url: paths.codex_usage_url });
-        }
+        let endpoints = endpoints(&paths, config);
         let (refresh, refreshes): (Vec<_>, Vec<_>) = endpoints.iter().map(|_| mpsc::channel()).unzip();
         let usage = Arc::new(Self {
+            providers: config.providers.clone(),
             state: Mutex::new(State {
                 saved,
                 claude_problem: (!config.claude_usage_endpoint).then(|| CLAUDE_ENDPOINT_OFF.into()),
                 claude_endpoint: config.claude_usage_endpoint,
                 codex: Codex::Loading,
+                openrouter: OpenRouter::Loading,
                 claude_reported: None,
                 sent: None,
             }),
@@ -234,7 +250,7 @@ impl Usage {
     }
 
     pub fn event(&self) -> Event {
-        Event::AiUsage(snapshot(&lock(&self.state), Timestamp::now()))
+        Event::AiUsage(snapshot(&self.providers, &lock(&self.state), Timestamp::now()))
     }
 
     pub fn send_state(&self, client: ClientId) {
@@ -242,6 +258,9 @@ impl Usage {
     }
 
     pub fn show(&self, provider: AiProvider) -> Result<(), String> {
+        if !self.providers.has(provider) {
+            return Err(format!("{provider:?} isn't in the providers under [ai-usage] in config.toml"));
+        }
         self.update(|state| state.saved.shown = Some(provider))
     }
 
@@ -287,9 +306,9 @@ impl Usage {
                 return;
             }
             match result {
-                Ok((limits, plan)) => {
+                Ok(answer) => {
                     last_problem = None;
-                    self.answered(provider, limits, plan, (asked, asked_at));
+                    self.answered(provider, answer, (asked, asked_at));
                 }
                 Err(problem) => {
                     let hint = problem.hint(provider);
@@ -300,6 +319,7 @@ impl Usage {
                     match provider {
                         AiProvider::Claude => lock(&self.state).claude_problem = Some(hint),
                         AiProvider::Codex => self.codex_unavailable(hint),
+                        AiProvider::OpenRouter => self.openrouter_unavailable(&problem, hint),
                     }
                     let _ = self.wake.send(Wake::Changed);
                 }
@@ -317,16 +337,14 @@ impl Usage {
         }
     }
 
-    fn answered(
-        &self,
-        provider: AiProvider,
-        limits: Vec<UsageLimit>,
-        plan: Option<String>,
-        asked: (Instant, Timestamp),
-    ) {
+    fn answered(&self, provider: AiProvider, answer: Answer, asked: (Instant, Timestamp)) {
         let (asked, asked_at) = asked;
-        match provider {
-            AiProvider::Claude => {
+        match (provider, answer) {
+            (_, Answer::Credit(credit)) => lock(&self.state).openrouter = OpenRouter::Found(credit),
+            (AiProvider::Codex, Answer::Limits(limits, plan)) => {
+                self.offer_codex(CodexUsage { plan, limits, logged_at: asked_at });
+            }
+            (_, Answer::Limits(limits, plan)) => {
                 let _ = self.update(|state| {
                     state.claude_problem = None;
                     if state.claude_reported.is_none_or(|reported| reported < asked) {
@@ -335,7 +353,6 @@ impl Usage {
                     }
                 });
             }
-            AiProvider::Codex => self.offer_codex(CodexUsage { plan, limits, logged_at: asked_at }),
         }
         let _ = self.wake.send(Wake::Changed);
     }
@@ -361,6 +378,7 @@ impl Usage {
 
     fn run(&self, codex_home: Option<PathBuf>, wakes: mpsc::Receiver<Wake>) {
         match &codex_home {
+            _ if !self.providers.has(AiProvider::Codex) => {}
             Some(home) => {
                 self.watch_codex(home);
                 self.rescan_codex(home);
@@ -434,6 +452,14 @@ impl Usage {
         }
     }
 
+    fn openrouter_unavailable(&self, problem: &Problem, hint: String) {
+        let mut state = lock(&self.state);
+        let passing = matches!(problem, Problem::RateLimited(_) | Problem::Failed(_));
+        if !(passing && matches!(state.openrouter, OpenRouter::Found(_))) {
+            state.openrouter = OpenRouter::Unavailable(hint);
+        }
+    }
+
     fn watch_codex(&self, home: &Path) {
         let home = std::path::absolute(home).unwrap_or_else(|_| home.to_owned());
         let sessions = codex::sessions_dir(&home);
@@ -470,7 +496,7 @@ impl Usage {
         if self.stopped() {
             return;
         }
-        let usage = snapshot(&state, Timestamp::now());
+        let usage = snapshot(&self.providers, &state, Timestamp::now());
         if state.sent.as_ref() != Some(&usage) {
             self.hub.publish(&Event::AiUsage(usage.clone()));
             state.sent = Some(usage);
@@ -548,21 +574,64 @@ fn watch_codex_home(watcher: &mut inotify::Inotify, home: &Path, sessions: &Path
     Ok(())
 }
 
-fn snapshot(state: &State, now: Timestamp) -> AiUsage {
-    let claude = match (&state.saved.claude, &state.claude_problem) {
+fn endpoints(paths: &Paths, config: &AiUsageConfig) -> Vec<Endpoint> {
+    let asked = |provider| match provider {
+        AiProvider::Claude => config.claude_usage_endpoint.then(|| Endpoint::Claude {
+            credentials: paths.claude_credentials.clone(),
+            desktop: paths.claude_desktop.clone(),
+            url: paths.claude_usage_url.clone(),
+        }),
+        AiProvider::Codex => config.codex_usage_endpoint.then(|| Endpoint::Codex {
+            auth: paths.codex_home.as_deref().map(codex_api::auth_file),
+            url: paths.codex_usage_url.clone(),
+        }),
+        AiProvider::OpenRouter => {
+            Some(Endpoint::OpenRouter { key: paths.openrouter_key.clone(), url: paths.openrouter_url.clone() })
+        }
+    };
+    config.providers.iter().filter_map(asked).collect()
+}
+
+fn snapshot(listed: &Providers, state: &State, now: Timestamp) -> AiUsage {
+    let providers: Vec<ProviderUsage> = listed
+        .iter()
+        .map(|provider| match provider {
+            AiProvider::Claude => claude_usage(state, now),
+            AiProvider::Codex => codex_usage(state, now),
+            AiProvider::OpenRouter => openrouter_usage(state),
+        })
+        .collect();
+    let shown = state.saved.shown.filter(|shown| listed.has(*shown)).or_else(|| listed.iter().next());
+    AiUsage { shown: shown.unwrap_or(AiProvider::Claude), providers }
+}
+
+fn claude_usage(state: &State, now: Timestamp) -> ProviderUsage {
+    match (&state.saved.claude, &state.claude_problem) {
         (Some(limits), Some(hint)) if state.claude_endpoint && all_reset(limits, now) => {
             unavailable(AiProvider::Claude, hint.clone())
         }
         (Some(limits), _) => ready(AiProvider::Claude, state.saved.claude_plan.clone(), limits, now),
         (None, Some(hint)) => unavailable(AiProvider::Claude, hint.clone()),
         (None, None) => loading(AiProvider::Claude),
-    };
-    let codex = match &state.codex {
+    }
+}
+
+fn codex_usage(state: &State, now: Timestamp) -> ProviderUsage {
+    match &state.codex {
         Codex::Loading => loading(AiProvider::Codex),
         Codex::Unavailable(hint) => unavailable(AiProvider::Codex, hint.clone()),
         Codex::Found(found) => ready(AiProvider::Codex, found.plan.clone(), &found.limits, now),
-    };
-    AiUsage { shown: state.saved.shown.unwrap_or(AiProvider::Claude), providers: vec![claude, codex] }
+    }
+}
+
+fn openrouter_usage(state: &State) -> ProviderUsage {
+    match &state.openrouter {
+        OpenRouter::Loading => loading(AiProvider::OpenRouter),
+        OpenRouter::Unavailable(hint) => unavailable(AiProvider::OpenRouter, hint.clone()),
+        OpenRouter::Found(credit) => {
+            ProviderUsage { state: UsageState::Ready, credit: Some(*credit), ..loading(AiProvider::OpenRouter) }
+        }
+    }
 }
 
 fn ready(provider: AiProvider, plan: Option<String>, limits: &[UsageLimit], now: Timestamp) -> ProviderUsage {
@@ -573,7 +642,7 @@ fn ready(provider: AiProvider, plan: Option<String>, limits: &[UsageLimit], now:
             _ => limit.clone(),
         })
         .collect();
-    ProviderUsage { provider, state: UsageState::Ready, plan, limits, hint: None }
+    ProviderUsage { provider, state: UsageState::Ready, plan, limits, credit: None, hint: None }
 }
 
 fn all_reset(limits: &[UsageLimit], now: Timestamp) -> bool {
@@ -581,11 +650,18 @@ fn all_reset(limits: &[UsageLimit], now: Timestamp) -> bool {
 }
 
 fn loading(provider: AiProvider) -> ProviderUsage {
-    ProviderUsage { provider, state: UsageState::Loading, plan: None, limits: vec![], hint: None }
+    ProviderUsage { provider, state: UsageState::Loading, plan: None, limits: vec![], credit: None, hint: None }
 }
 
 fn unavailable(provider: AiProvider, hint: String) -> ProviderUsage {
-    ProviderUsage { provider, state: UsageState::Unavailable, plan: None, limits: vec![], hint: Some(hint) }
+    ProviderUsage {
+        provider,
+        state: UsageState::Unavailable,
+        plan: None,
+        limits: vec![],
+        credit: None,
+        hint: Some(hint),
+    }
 }
 
 fn next_reset(state: &State, now: Timestamp) -> Option<Duration> {

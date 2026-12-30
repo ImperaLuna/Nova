@@ -88,7 +88,7 @@ fn ai_usage_request() -> impl Strategy<Value = nova_carrier::Request<nova_ai_usa
     use nova_ai_usage_api::Command;
     let command = prop_oneof![
         Just(Command::RefreshAiUsage),
-        prop_oneof![Just(AiProvider::Claude), Just(AiProvider::Codex)]
+        prop_oneof![Just(AiProvider::Claude), Just(AiProvider::Codex), Just(AiProvider::OpenRouter)]
             .prop_map(|provider| Command::ShowAiUsage { provider }),
         proptest::collection::vec(usage_limit(), 0..4).prop_map(|limits| Command::ReportClaudeUsage { limits }),
     ];

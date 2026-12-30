@@ -1,5 +1,6 @@
 //! The AI usage feature's messages: how much of their Claude and Codex plan
-//! limits the user has used, for the bar's pill and its panel.
+//! limits the user has used and what is left of their OpenRouter credit, for
+//! the bar's pill and its panel.
 //!
 //! A client sends a [`Command`] (`show_ai_usage`, `refresh_ai_usage`,
 //! `report_claude_usage`); novad publishes an [`Event`] on [`TOPIC`] right
@@ -17,8 +18,8 @@ pub const TOPIC: Topic = Topic::named("ai_usage");
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", content = "args", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    /// Picks the provider the bar shows (feature `ai-usage`). Remembered
-    /// across restarts.
+    /// Picks the provider the bar shows (feature `ai-usage`), one of
+    /// [`AiUsage::providers`]. Remembered across restarts.
     ShowAiUsage { provider: AiProvider },
     /// Asks for fresh numbers now, when the panel opens (feature
     /// `ai-usage`). Asking again within a minute does nothing.
@@ -47,7 +48,7 @@ impl Published for Event {
 pub struct AiUsage {
     /// The provider the bar shows.
     pub shown: AiProvider,
-    /// Every provider, in display order.
+    /// The providers the user turned on, in display order.
     pub providers: Vec<ProviderUsage>,
 }
 
@@ -56,10 +57,8 @@ pub struct AiUsage {
 pub enum AiProvider {
     Claude,
     Codex,
-}
-
-impl AiProvider {
-    pub const ALL: [AiProvider; 2] = [AiProvider::Claude, AiProvider::Codex];
+    #[serde(rename = "openrouter")]
+    OpenRouter,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,9 +72,25 @@ pub struct ProviderUsage {
     /// some have only a weekly limit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<UsageLimit>,
+    /// What a provider without a plan has left and spent, when ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
     /// Why there are no numbers and how to get them, when unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+}
+
+/// Prepaid credit, in US cents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Credit {
+    /// Below zero when more was spent than bought.
+    pub left_cents: i64,
+    /// Spent since the UTC day began.
+    pub today_cents: i64,
+    /// Spent since Monday, UTC.
+    pub week_cents: i64,
+    /// Spent since the UTC month began.
+    pub month_cents: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
