@@ -68,6 +68,7 @@ impl RenderOnce for Segments {
             });
             let on_pick = self.on_pick.clone();
             let option = div()
+                .id(key.clone())
                 .flex_1()
                 .h(SEGMENT_HEIGHT)
                 .rounded(RADIUS_SEGMENT)
