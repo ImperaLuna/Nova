@@ -4,6 +4,7 @@ name = "carbonfox"
 mode = "dark"
 
 [ai-usage]
+providers = ["claude", "codex", "openrouter"]
 claude-usage-endpoint = true
 codex-usage-endpoint = true
 

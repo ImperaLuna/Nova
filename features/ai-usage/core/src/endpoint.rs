@@ -1,3 +1,4 @@
+use super::openrouter::KEY_FILE;
 use nova_ai_usage_api::AiProvider;
 use serde_json::Value;
 use std::fs::File;
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_BODY_BYTES: u64 = 64 * 1024;
+const MAX_BODY_BYTES: u64 = 512 * 1024;
 const USER_AGENT: &str = concat!("nova/", env!("CARGO_PKG_VERSION"));
 const MAX_SIGN_IN_BYTES: u64 = 1024 * 1024;
 const GROUP_OTHER_BITS: u32 = 0o077;
@@ -27,32 +28,69 @@ impl Problem {
         let (tool, company, name) = match provider {
             AiProvider::Claude => ("Claude Code", "Anthropic", "Claude"),
             AiProvider::Codex => ("Codex", "OpenAI", "Codex"),
+            AiProvider::OpenRouter => return self.openrouter_hint(),
         };
         match self {
             Problem::SignedOut => format!("Signed out of {tool}"),
             Problem::Expired => format!("{tool} sign-in expired"),
-            Problem::Unsafe(path) => format!(
-                "Nova won't use {} because other users could read it or it isn't yours. To fix it, run\nchmod 600 {}",
-                path.display(),
-                path.display()
-            ),
-            Problem::RateLimited(_) => format!("{company} is busy; trying again in a while."),
+            Problem::Unsafe(path) => unsafe_file(path),
+            Problem::RateLimited(_) => busy(company),
             Problem::Failed(e) => format!("Can't get {name}'s limits: {e}"),
             Problem::Stopped => format!("Stopped asking for {name}'s limits"),
         }
     }
+
+    fn openrouter_hint(&self) -> String {
+        match self {
+            Problem::SignedOut => format!(
+                "No key. Create a read-only management key on openrouter.ai and save it in\n~/.config/nova/{KEY_FILE}"
+            ),
+            Problem::Expired => format!(
+                "OpenRouter refused the key in\n~/.config/nova/{KEY_FILE}\nIt has to be a read-only management key that hasn't expired."
+            ),
+            Problem::Unsafe(path) => unsafe_file(path),
+            Problem::RateLimited(_) => busy("OpenRouter"),
+            Problem::Failed(e) => format!("Can't get OpenRouter's credit: {e}"),
+            Problem::Stopped => "Stopped asking for OpenRouter's credit".into(),
+        }
+    }
+}
+
+fn unsafe_file(path: &Path) -> String {
+    format!(
+        "Nova won't use {} because other users could read it or it isn't yours. To fix it, run\nchmod 600 {}",
+        path.display(),
+        path.display()
+    )
+}
+
+fn busy(company: &str) -> String {
+    format!("{company} is busy; trying again in a while.")
+}
+
+pub fn read_private(path: &Path) -> Result<String, Problem> {
+    private_text(open_private(path)?, path)
+}
+
+fn open_private(path: &Path) -> Result<File, Problem> {
+    match File::open(path) {
+        Ok(file) => Ok(file),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Problem::SignedOut),
+        Err(e) => Err(Problem::Failed(format!("can't read {}: {e}", path.display()))),
+    }
 }
 
 pub fn read_sign_in(path: &Path) -> Result<Value, Problem> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Problem::SignedOut),
-        Err(e) => return Err(Problem::Failed(format!("can't read {}: {e}", path.display()))),
-    };
-    sign_in_from(file, path)
+    sign_in_from(open_private(path)?, path)
 }
 
 pub fn sign_in_from(file: File, path: &Path) -> Result<Value, Problem> {
+    let text = private_text(file, path)?;
+    serde_json::from_str(&text)
+        .map_err(|e| Problem::Failed(format!("{} isn't valid JSON (line {})", path.display(), e.line())))
+}
+
+fn private_text(file: File, path: &Path) -> Result<String, Problem> {
     let unreadable = |e: std::io::Error| Problem::Failed(format!("can't read {}: {e}", path.display()));
     let metadata = file.metadata().map_err(unreadable)?;
     // SAFETY: geteuid has no preconditions and can't fail.
@@ -65,8 +103,7 @@ pub fn sign_in_from(file: File, path: &Path) -> Result<Value, Problem> {
     }
     let mut text = String::new();
     file.take(MAX_SIGN_IN_BYTES).read_to_string(&mut text).map_err(unreadable)?;
-    serde_json::from_str(&text)
-        .map_err(|e| Problem::Failed(format!("{} isn't valid JSON (line {})", path.display(), e.line())))
+    Ok(text)
 }
 
 pub fn get_json(url: &str, headers: &[(&str, &str)], company: &str) -> Result<Value, Problem> {
@@ -166,5 +203,6 @@ mod tests {
     fn hints_name_the_provider() {
         assert_eq!(Problem::Expired.hint(AiProvider::Claude), "Claude Code sign-in expired");
         assert_eq!(Problem::SignedOut.hint(AiProvider::Codex), "Signed out of Codex");
+        assert!(Problem::Expired.hint(AiProvider::OpenRouter).starts_with("OpenRouter refused the key"));
     }
 }

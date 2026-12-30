@@ -1,6 +1,6 @@
 id = "ai-usage"
 name = "AI usage"
-description = "Claude and Codex plan limits in the bar."
+description = "Claude and Codex plan limits and OpenRouter credit in the bar."
 default = true
 daemon = "ai-usage"
 

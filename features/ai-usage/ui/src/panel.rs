@@ -1,7 +1,7 @@
 use crate::layout::{caption_line, panel_height};
 use crate::logo::logo;
 use crate::tokens::{COUNTDOWN, HERO_UNIT_SCALE};
-use crate::usage::{Row, Summary, others, shown, summarize};
+use crate::usage::{CreditRows, Row, Summary, Unit, others, shown, summarize};
 use gpui::{
     AnyElement, App, Context, Div, Entity, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, Pixels, Render, SharedString, Size, Styled, Subscription, Task, TextRun, Window, div, font, px,
@@ -171,12 +171,21 @@ fn content_width() -> Pixels {
     PANEL_WIDTH - PANEL_PAD * 2.0
 }
 
-fn percent_color(row: Option<&Row>, theme: &Theme) -> Hsla {
-    match row {
-        Some(row) if row.warn => theme.primary,
-        Some(_) => theme.fg,
-        None => theme.fg_dim(),
-    }
+pub fn number_color(summary: &Summary, theme: &Theme) -> Hsla {
+    if summary.has_number() { warn_color(summary.warn(), theme) } else { theme.fg_dim() }
+}
+
+fn warn_color(warn: bool, theme: &Theme) -> Hsla {
+    if warn { theme.primary } else { theme.fg }
+}
+
+fn named_number(name: &'static str, number: String, color: Hsla) -> Div {
+    div()
+        .flex()
+        .justify_between()
+        .items_baseline()
+        .child(name)
+        .child(div().font_family(FONT_MONO).font_weight(WEIGHT_LABEL).text_color(color).child(number))
 }
 
 fn caption(text: impl Into<SharedString>, theme: &Theme) -> Div {
@@ -297,7 +306,7 @@ impl UsagePanel {
                 div()
                     .font_family(FONT_MONO)
                     .font_weight(WEIGHT_LABEL)
-                    .text_color(percent_color(info.main.as_ref(), theme))
+                    .text_color(number_color(info, theme))
                     .child(info.hero_with_unit()),
             )
             .into_any_element()
@@ -314,13 +323,15 @@ fn baseline_share(window: &Window) -> f32 {
 }
 
 fn hero(summary: &Summary, baseline: f32, theme: &Theme) -> Div {
-    let color = percent_color(summary.main.as_ref(), theme);
+    let color = number_color(summary, theme);
     let top = (LINE_HEIGHT_HERO - FONT_SIZE_HERO * LINE_HEIGHT) / 2.0;
     let unit_size = FONT_SIZE_HERO * HERO_UNIT_SCALE;
-    let unit = summary
-        .main
-        .as_ref()
-        .map(|_| div().mt(top + (FONT_SIZE_HERO - unit_size) * baseline).text_size(unit_size).child("%"));
+    let small = |unit| div().mt(top + (FONT_SIZE_HERO - unit_size) * baseline).text_size(unit_size).child(unit);
+    let (before, after) = match summary.unit {
+        Unit::None => (None, None),
+        Unit::Before(unit) => (Some(small(unit)), None),
+        Unit::After(unit) => (None, Some(small(unit))),
+    };
     div()
         .mt(GAP)
         .h(LINE_HEIGHT_HERO)
@@ -331,8 +342,9 @@ fn hero(summary: &Summary, baseline: f32, theme: &Theme) -> Div {
         .font_family(FONT_MONO)
         .font_weight(WEIGHT_LABEL)
         .text_color(color)
+        .children(before)
         .child(div().mt(top).text_size(FONT_SIZE_HERO).child(summary.hero.clone()))
-        .children(unit)
+        .children(after)
 }
 
 fn details(summary: &Summary, fill: f32, theme: &Theme) -> Div {
@@ -346,6 +358,9 @@ fn details(summary: &Summary, fill: f32, theme: &Theme) -> Div {
             primary = primary.child(caption(main.reset.clone(), theme));
         }
     }
+    if let Some(credit) = &summary.credit {
+        primary = primary.child(caption(credit.name, theme));
+    }
     if !summary.message.is_empty() {
         primary = primary
             .child(caption(summary.message.clone(), theme).line_height(relative(LINE_HEIGHT * LINE_HEIGHT_WRAPPED)));
@@ -356,17 +371,22 @@ fn details(summary: &Summary, fill: f32, theme: &Theme) -> Div {
             .flex()
             .flex_col()
             .gap(GAP)
-            .child(
-                div().flex().justify_between().items_baseline().child(second.name).child(
-                    div()
-                        .font_family(FONT_MONO)
-                        .font_weight(WEIGHT_LABEL)
-                        .text_color(percent_color(Some(second), theme))
-                        .child(format!("{}%", second.percent)),
-                ),
-            )
+            .child(named_number(second.name, format!("{}%", second.percent), warn_color(second.warn, theme)))
             .child(meter(second, METER_HEIGHT_SMALL, fill, theme))
             .children(reset)
     });
-    div().flex_none().px(PANEL_PAD).flex().flex_col().gap(SECTION_GAP).child(primary).children(second)
+    div()
+        .flex_none()
+        .px(PANEL_PAD)
+        .flex()
+        .flex_col()
+        .gap(SECTION_GAP)
+        .child(primary)
+        .children(second)
+        .children(summary.credit.as_ref().map(|credit| spending(credit, theme)))
+}
+
+fn spending(credit: &CreditRows, theme: &Theme) -> Div {
+    let rows = credit.spent.iter().map(|(name, spent)| named_number(name, spent.clone(), theme.fg));
+    div().flex().flex_col().gap(GAP).children(rows)
 }

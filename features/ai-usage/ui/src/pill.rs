@@ -1,5 +1,5 @@
 use crate::logo::logo;
-use crate::panel::NAME;
+use crate::panel::{NAME, number_color};
 use crate::usage::{Summary, shown, summarize};
 use gpui::{
     Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, Styled, Subscription, Window, div,
@@ -52,11 +52,7 @@ impl Render for UsagePill {
             window.request_animation_frame();
         }
         let ink = if unavailable { theme.fg.opacity(DIM_OPACITY) } else { theme.fg };
-        let number = match (&summary.main, summary.warn()) {
-            (None, _) => theme.fg_dim(),
-            (Some(_), true) => theme.primary,
-            (Some(_), false) => theme.fg,
-        };
+        let number = number_color(&summary, theme);
         let indicator = summary.has_indicator().then(|| {
             Spinner::new()
                 .size(ICON_SIZE)

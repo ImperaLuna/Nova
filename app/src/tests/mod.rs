@@ -293,6 +293,8 @@ fn ai_usage_paths(root: &Path) -> nova_ai_usage::Paths {
         claude_desktop: Some(nova_ai_usage::claude_desktop_in(&root.join("claude-desktop"))),
         claude_usage_url: std::fs::read_to_string(root.join("claude/url")).unwrap_or("http://127.0.0.1:9/".into()),
         codex_usage_url: std::fs::read_to_string(root.join("codex-url")).unwrap_or("http://127.0.0.1:9/".into()),
+        openrouter_key: root.join("openrouter-key"),
+        openrouter_url: std::fs::read_to_string(root.join("openrouter-url")).unwrap_or("http://127.0.0.1:9".into()),
     }
 }
 
