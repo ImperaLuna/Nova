@@ -2,6 +2,7 @@ mod cover;
 mod player;
 #[cfg(test)]
 mod tests;
+mod web;
 
 use cover::Covers;
 use futures_core::Stream;
@@ -393,7 +394,6 @@ impl Shared {
         };
         let process = (!known).then(|| self.process_names(connection, id, &owner));
         let read_at_ms = now_ms();
-        let url = read.art_url.clone();
         let mut state = lock(&self.state);
         let State { players, picked, clock, .. } = &mut *state;
         let Some(player) = players.iter_mut().find(|player| player.id == id && player.owner == owner) else { return };
@@ -420,26 +420,25 @@ impl Shared {
             player.process = Some(process);
         }
         player.position_at_ms = read_at_ms;
-        let new_cover = player.cover_url != url;
-        if new_cover {
+        self.publish_with_cover(&mut state, id);
+    }
+
+    fn publish_with_cover(self: &Arc<Self>, state: &mut State, id: &str) {
+        let Some(player) = state.players.iter_mut().find(|player| player.id == id) else { return };
+        let url = player.read.as_ref().and_then(|read| read.art_url.clone());
+        if player.cover_url != url {
             player.cover = None;
-            player.cover_url = None;
-        }
-        match url {
-            Some(url) if new_cover && Covers::downloads(&url) => {
-                player.cover_url = Some(url.clone());
-                self.publish(&mut state);
-                drop(state);
-                let (shared, id, owner) = (Arc::clone(self), id.to_string(), owner);
-                std::thread::spawn(move || shared.download_cover(&id, &owner, &url));
+            player.cover_url.clone_from(&url);
+            match url {
+                Some(url) if Covers::downloads(&url) => {
+                    let (shared, id, owner) = (Arc::clone(self), id.to_string(), player.owner.clone());
+                    std::thread::spawn(move || shared.download_cover(&id, &owner, &url));
+                }
+                Some(url) => player.cover = self.cover(id, &url),
+                None => {}
             }
-            Some(url) if new_cover => {
-                player.cover = self.cover(id, &url);
-                player.cover_url = Some(url);
-                self.publish(&mut state);
-            }
-            _ => self.publish(&mut state),
         }
+        self.publish(state);
     }
 
     fn process_names(&self, connection: &Connection, id: &str, owner: &str) -> Vec<String> {
