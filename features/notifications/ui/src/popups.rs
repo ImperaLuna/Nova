@@ -1,4 +1,4 @@
-use crate::model::{self, Model, Popped};
+use crate::model::{self, Model, Popup};
 use crate::stack::{Leaving, Stack};
 use crate::window::PopupWindow;
 use gpui::{App, AppContext, Context, DisplayId, Entity, Pixels, SharedString, Subscription, WeakEntity, WindowHandle};
@@ -44,8 +44,9 @@ impl Popups {
                 _ => None,
             });
             let mut followed = vec![
-                cx.subscribe(&model, |popups: &mut Self, _, Popped(notification), cx| {
-                    popups.pop_up(notification.clone(), cx);
+                cx.subscribe(&model, |popups: &mut Self, _, popup, cx| match popup {
+                    Popup::Opened(notification) => popups.pop_up(notification.clone(), cx),
+                    Popup::Closed(id) => popups.close(*id, cx),
                 }),
                 cx.observe(&model, |popups: &mut Self, _, cx| popups.sync(cx)),
                 cx.observe(&features, |_, _, cx| cx.notify()),
@@ -178,6 +179,11 @@ impl Popups {
         eprintln!("INFO nova-ui: notification {} pops up", notification.id);
         self.stack.add(notification, now);
         self.stack.sync(&self.model.read(cx).popups(cx), now);
+        cx.notify();
+    }
+
+    fn close(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.stack.close(id, Instant::now());
         cx.notify();
     }
 

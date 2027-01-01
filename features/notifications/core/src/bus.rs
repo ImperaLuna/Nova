@@ -71,11 +71,14 @@ impl Server {
     ) -> zbus::fdo::Result<()> {
         let closed = {
             let mut state = lock(&self.shared.state);
-            let live = find(&state, id).is_some_and(|kept| kept.live);
-            if live {
+            let live = find(&state, id).map(|kept| kept.live);
+            if live.is_some() {
+                self.shared.hub.publish(&Event::NotificationPopupClosed { id });
+            }
+            if live == Some(true) {
                 self.shared.retire(&mut state, id, false);
             }
-            live
+            live == Some(true)
         };
         if closed {
             Self::notification_closed(&emitter, id, Closed::ByApp as u32).await?;

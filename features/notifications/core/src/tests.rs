@@ -345,6 +345,39 @@ fn an_app_closing_its_notification_leaves_it_listed() {
 }
 
 #[test]
+fn an_app_closing_its_notification_takes_its_pop_up_away() {
+    let fixture = Fixture::new("closed-pop-up");
+    let _server = fixture.server();
+    let caller = fixture.app();
+    let id = caller.notify(("Ferdium", 0, "", "Mara", "Incoming voice call", vec![], HashMap::new(), 0));
+    assert_eq!(fixture.next("notification_popup")["timeout_ms"], 0);
+    let close = |app: &App, id: u32| {
+        zbus::block_on(app.connection.call_method(Some(BUS_NAME), PATH, Some(BUS_NAME), "CloseNotification", &(id,)))
+            .unwrap();
+    };
+    close(&caller, id);
+    assert_eq!(fixture.next("notification_popup_closed"), json!({ "id": id }));
+    close(&caller, id + 1);
+    fixture.none_waiting("notification_popup_closed");
+}
+
+#[test]
+fn a_script_can_close_the_pop_up_an_ended_program_sent() {
+    let fixture = Fixture::new("closed-by-script");
+    let _server = fixture.server();
+    let sender = fixture.bus.connect();
+    let sent: Notify<'_> = ("notify-send", 0, "", "Backing up", "", vec![], HashMap::new(), 0);
+    let reply = zbus::block_on(sender.call_method(Some(BUS_NAME), PATH, Some(BUS_NAME), "Notify", &sent)).unwrap();
+    let id: u32 = reply.body().deserialize().unwrap();
+    drop(sender);
+    while fixture.next("notifications")["items"][0].get("live").is_some() {}
+    let script = fixture.app();
+    zbus::block_on(script.connection.call_method(Some(BUS_NAME), PATH, Some(BUS_NAME), "CloseNotification", &(id,)))
+        .unwrap();
+    assert_eq!(fixture.next("notification_popup_closed"), json!({ "id": id }));
+}
+
+#[test]
 fn transient_notifications_only_pop_up() {
     let fixture = Fixture::new("transient");
     let server = fixture.server();

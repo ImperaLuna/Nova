@@ -226,6 +226,14 @@ impl Stack {
         }
     }
 
+    pub fn close(&mut self, id: u32, now: Instant) {
+        self.waiting.retain(|held| held.notification.id != id);
+        let shown = self.shown().find(|entry| entry.notification.id == id).map(|entry| entry.key);
+        if let Some(key) = shown {
+            self.remove(key, Leaving::Away, now);
+        }
+    }
+
     fn take(&mut self, key: u64, how: Leaving, now: Instant) -> Option<Entry> {
         let entry = self.entries.iter_mut().find(|entry| entry.key == key && entry.leaving.is_none())?;
         self.arriving.retain(|arriving| *arriving != key);
@@ -431,6 +439,26 @@ mod tests {
         stack.sync(&[notification(1)], now);
         assert_eq!(ids(&stack), [1], "2 was dismissed elsewhere");
         assert_eq!(stack.entries()[0].leaving, Some(Leaving::Away));
+    }
+
+    #[test]
+    fn one_its_app_closed_goes_though_the_list_keeps_it() {
+        let now = Instant::now();
+        let mut stack = Stack::default();
+        let all: Vec<Notification> = (1..=SHOWN as u32 + 2).map(notification).collect();
+        for one in &all {
+            stack.add(one.clone(), now);
+        }
+        stack.open_arrivals(now);
+        stack.sync(&all, now);
+        stack.close(1, now);
+        assert_eq!(stack.waiting(), 1, "1 was waiting for room");
+        let top = SHOWN as u32 + 2;
+        stack.close(top, now);
+        stack.sync(&all, now);
+        assert!(!ids(&stack).contains(&top));
+        assert_eq!(stack.entries()[0].leaving, Some(Leaving::Away));
+        assert!(ids(&stack).contains(&2), "the one waiting takes its room");
     }
 
     #[test]

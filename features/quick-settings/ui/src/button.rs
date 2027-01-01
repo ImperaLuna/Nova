@@ -24,7 +24,7 @@ impl Button {
             Event::Notifications(list) => {
                 Some((list.items.iter().filter(|item| item.unread).count(), list.do_not_disturb))
             }
-            Event::NotificationPopup(_) => None,
+            Event::NotificationPopup(_) | Event::NotificationPopupClosed { .. } => None,
         });
         let mut followed = vec![cx.observe(&notifications, |_, _, cx| cx.notify())];
         followed.extend(Stage::observe_panels(cx, |_, cx| cx.notify()));
