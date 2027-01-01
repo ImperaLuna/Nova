@@ -2,6 +2,7 @@
 # - futures-core
 # - jiff
 # - serde
+# - serde_json
 # - ureq
 # - zbus
 #
@@ -36,12 +37,12 @@ nova-session-bus.workspace = true
 futures-core.workspace = true
 jiff.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 ureq.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
 nova-test-support.workspace = true
-serde_json.workspace = true
 nova-apps = { workspace = true, features = ["test-support"] }
 nova-hub = { workspace = true, features = ["test-support"] }
 nova-session-bus = { workspace = true, features = ["test-support"] }

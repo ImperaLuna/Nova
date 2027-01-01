@@ -1,15 +1,13 @@
+use crate::web;
 use nova_base::{lock, state_file};
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
 
 pub const MAX_COVER_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_KEPT: usize = 8;
-const TIMEOUT: Duration = Duration::from_secs(10);
-const USER_AGENT: &str = concat!("nova/", env!("CARGO_PKG_VERSION"));
 const FOLDER_MODE: u32 = 0o700;
 const FILE_SCHEME: &str = "file://";
 const HTTPS_SCHEME: &str = "https://";
@@ -56,21 +54,10 @@ impl Covers {
     }
 
     fn download(&self, url: &str) -> Result<PathBuf, String> {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
-            .https_only(true)
-            .user_agent(USER_AGENT)
-            .build()
-            .into();
-        let mut response = agent.get(url).call().map_err(|e| format!("can't download {url}: {e}"))?;
+        let response = web::get(url)?;
         let kind = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or_default();
         let extension = extension(kind).ok_or_else(|| format!("{url} isn't an image ({kind})"))?;
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_COVER_BYTES)
-            .read_to_vec()
-            .map_err(|e| format!("can't download {url}: {e}"))?;
+        let bytes = web::read(response, url, MAX_COVER_BYTES)?;
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(FOLDER_MODE)
