@@ -485,6 +485,7 @@ fn notifications_lines() -> Vec<serde_json::Result<String>> {
     vec![
         encode(nova_notifications_api::Event::Notifications(notifications())),
         encode(nova_notifications_api::Event::NotificationPopup(notifications().items[0].clone())),
+        encode(nova_notifications_api::Event::NotificationPopupClosed { id: 7 }),
         encode(nova_carrier::Request {
             id: Some(40),
             command: NotificationCommand::NotificationAction { id: 7, action: "open".into() },

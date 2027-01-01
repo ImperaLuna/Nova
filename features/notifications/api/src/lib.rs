@@ -12,8 +12,7 @@ use nova_carrier::{Published, Topic};
 use nova_peripherals_api::{Battery, PeripheralKind};
 use serde::{Deserialize, Serialize};
 
-/// The topic a client subscribes to for [`Event::Notifications`] and
-/// [`Event::NotificationPopup`].
+/// The topic a client subscribes to for every [`Event`].
 pub const TOPIC: Topic = Topic::named("notifications");
 
 /// Sent by the UI. Arguments with unknown fields are refused.
@@ -67,6 +66,10 @@ pub enum Event {
     /// nor during do not disturb unless it's critical. Topic
     /// [`TOPIC`].
     NotificationPopup(Notification),
+    /// The app closed its notification `id` (a call that stopped ringing),
+    /// so its pop-up goes; the notification itself stays on the list
+    /// (feature `notifications`). Topic [`TOPIC`].
+    NotificationPopupClosed { id: u32 },
 }
 
 impl Published for Event {
@@ -298,5 +301,6 @@ mod tests {
     fn its_events_are_on_its_topic() {
         assert_eq!(Event::Notifications(notifications()).topic(), Some(TOPIC));
         assert_eq!(Event::NotificationPopup(notifications().items[0].clone()).topic(), Some(TOPIC));
+        assert_eq!(Event::NotificationPopupClosed { id: 7 }.topic(), Some(TOPIC));
     }
 }

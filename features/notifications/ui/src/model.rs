@@ -2,14 +2,17 @@ use gpui::{App, AppContext, Context, Entity, EventEmitter, Global, Subscription,
 use nova_notifications_api::{Command, Event, Notification, NotificationList, TOPIC};
 use nova_ui_client::{Daemon, Live};
 
-pub struct Popped(pub Notification);
+pub enum Popup {
+    Opened(Notification),
+    Closed(u32),
+}
 
 pub struct Model {
     list: Entity<Live<NotificationList>>,
     _popups: Subscription,
 }
 
-impl EventEmitter<Popped> for Model {}
+impl EventEmitter<Popup> for Model {}
 
 #[derive(Default)]
 struct Shared(Option<WeakEntity<Model>>);
@@ -24,14 +27,17 @@ impl Model {
         let model = cx.new(|cx: &mut Context<Self>| {
             let list = Live::follow(TOPIC, cx, |event| match event {
                 Event::Notifications(list) => Some(list),
-                Event::NotificationPopup(_) => None,
+                Event::NotificationPopup(_) | Event::NotificationPopupClosed { .. } => None,
             });
             cx.observe(&list, |_, _, cx| cx.notify()).detach();
             let this = cx.weak_entity();
             let popups = Daemon::on_event(TOPIC, cx, move |event, cx| {
-                if let Event::NotificationPopup(notification) = event {
-                    let _ = this.update(cx, |_, cx| cx.emit(Popped(notification)));
-                }
+                let popup = match event {
+                    Event::NotificationPopup(notification) => Popup::Opened(notification),
+                    Event::NotificationPopupClosed { id } => Popup::Closed(id),
+                    Event::Notifications(_) => return,
+                };
+                let _ = this.update(cx, |_, cx| cx.emit(popup));
             });
             Self { list, _popups: popups }
         });
