@@ -3,6 +3,7 @@ mod player;
 #[cfg(test)]
 mod tests;
 mod web;
+mod youtube;
 
 use cover::Covers;
 use futures_core::Stream;
@@ -20,6 +21,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
+use youtube::{LookUp, Video, VideoId, Videos};
 use zbus::{Connection, MatchRule, MessageStream};
 
 pub const FEATURE_ID: &str = "media";
@@ -39,11 +41,18 @@ pub struct Sources {
     pub covers: PathBuf,
     pub proc: PathBuf,
     pub process_names: ProcessNames,
+    pub look_up: LookUp,
 }
 
 impl Sources {
     pub fn new(runtime_dir: &Path, process_names: ProcessNames) -> Self {
-        Self { bus: Bus::Session, covers: runtime_dir.join("media"), proc: PathBuf::from("/proc"), process_names }
+        Self {
+            bus: Bus::Session,
+            covers: runtime_dir.join("media"),
+            proc: PathBuf::from("/proc"),
+            process_names,
+            look_up: Arc::new(youtube::look_up),
+        }
     }
 }
 
@@ -60,6 +69,7 @@ struct Shared {
     apps: Arc<AppIndex>,
     connection: Mutex<Option<Connection>>,
     covers: Covers,
+    videos: Videos,
     proc: PathBuf,
     process_names: ProcessNames,
     stop: Stop,
@@ -78,6 +88,8 @@ struct Player {
     owner: String,
     read: Option<Read>,
     process: Option<Vec<String>>,
+    video_id: Option<VideoId>,
+    video: Option<Video>,
     cover: Option<String>,
     cover_url: Option<String>,
     position_at_ms: i64,
@@ -85,6 +97,20 @@ struct Player {
     paused: u64,
     reading: bool,
     again: bool,
+}
+
+impl Player {
+    fn correction(&self) -> Option<&Video> {
+        let read = self.read.as_ref()?;
+        self.video.as_ref().filter(|video| video.title != read.title)
+    }
+
+    fn cover_source(&self) -> Option<String> {
+        match self.correction() {
+            Some(video) => Some(video.cover_url.clone()),
+            None => self.read.as_ref()?.art_url.clone(),
+        }
+    }
 }
 
 impl Media {
@@ -96,6 +122,7 @@ impl Media {
             apps,
             connection: Mutex::new(None),
             covers: Covers::new(sources.covers),
+            videos: Videos::new(sources.look_up),
             proc: sources.proc,
             process_names: sources.process_names,
             stop: Stop::default(),
@@ -256,6 +283,7 @@ impl Shared {
             .filter_map(|player| {
                 let read = player.read.as_ref().filter(|read| !short_clip(read))?;
                 let app = apps.find_app(&names(player)).map(|app| (apps.is_browser(&app.id), app));
+                let correction = player.correction();
                 let identity = if read.identity.is_empty() { &player.id[PREFIX.len()..] } else { &read.identity };
                 Some(MediaPlayer {
                     id: player.id.clone(),
@@ -263,9 +291,9 @@ impl Shared {
                     app: app.map(|(_, app)| app),
                     identity: identity.to_string(),
                     status: read.status,
-                    title: read.title.clone(),
-                    artist: read.artist.clone(),
-                    album: read.album.clone(),
+                    title: correction.map_or(&read.title, |video| &video.title).clone(),
+                    artist: correction.map_or(&read.artist, |video| &video.channel).clone(),
+                    album: if correction.is_some() { String::new() } else { read.album.clone() },
                     cover: player.cover.clone(),
                     length_us: read.length_us,
                     position_us: read.position_us,
@@ -309,6 +337,8 @@ impl Shared {
                 owner: owner.to_string(),
                 read: None,
                 process: None,
+                video_id: None,
+                video: None,
                 cover: None,
                 cover_url: None,
                 position_at_ms: 0,
@@ -415,17 +445,56 @@ impl Shared {
                 PlaybackStatus::Stopped => {}
             }
         }
+        let unknown = self.follow_video(player, read.video.clone());
         player.read = Some(read);
         if let Some(process) = process {
             player.process = Some(process);
         }
         player.position_at_ms = read_at_ms;
         self.publish_with_cover(&mut state, id);
+        drop(state);
+        if let Some(video_id) = unknown {
+            let (shared, id) = (Arc::clone(self), id.to_string());
+            std::thread::spawn(move || shared.look_up_video(&id, &video_id));
+        }
+    }
+
+    fn follow_video(&self, player: &mut Player, video_id: Option<VideoId>) -> Option<VideoId> {
+        if player.video_id == video_id {
+            return None;
+        }
+        player.video = video_id.as_ref().and_then(|video_id| self.videos.known(video_id));
+        player.video_id.clone_from(&video_id);
+        video_id.filter(|_| player.video.is_none())
+    }
+
+    fn look_up_video(self: &Arc<Self>, id: &str, video_id: &VideoId) {
+        if self.stop.stopped() {
+            return;
+        }
+        let video = match self.videos.find(video_id) {
+            Ok(video) => video,
+            Err(e) => {
+                self.logger.info(LOG_SOURCE, &format!("{id} keeps its own title: {e}"));
+                return;
+            }
+        };
+        if self.stop.stopped() {
+            return;
+        }
+        let mut state = lock(&self.state);
+        let Some(player) =
+            state.players.iter_mut().find(|player| player.id == id && player.video_id.as_ref() == Some(video_id))
+        else {
+            return;
+        };
+        player.video = Some(video);
+        self.publish_with_cover(&mut state, id);
     }
 
     fn publish_with_cover(self: &Arc<Self>, state: &mut State, id: &str) {
         let Some(player) = state.players.iter_mut().find(|player| player.id == id) else { return };
-        let url = player.read.as_ref().and_then(|read| read.art_url.clone());
+        let url = player.cover_source();
         if player.cover_url != url {
             player.cover = None;
             player.cover_url.clone_from(&url);

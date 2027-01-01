@@ -244,6 +244,7 @@ fn test_modules(dir: &Path, icons: &Arc<Icons>) -> modules::Sources {
             covers: dir.join("media"),
             proc: dir.join("proc"),
             process_names: crate::media::process_names,
+            look_up: Arc::new(|_| Err("no network in tests".into())),
         },
         peripherals: nova_peripherals::Sources {
             upower: Bus::Address(format!("unix:path={}", dir.join("no-bus").display())),

@@ -1,3 +1,4 @@
+use crate::youtube::VideoId;
 use nova_media_api::PlaybackStatus;
 use std::collections::HashMap;
 use zbus::Connection;
@@ -22,6 +23,7 @@ pub struct Read {
     pub artist: String,
     pub album: String,
     pub art_url: Option<String>,
+    pub video: Option<VideoId>,
     pub track_id: Option<OwnedObjectPath>,
     pub length_us: i64,
     pub position_us: i64,
@@ -71,6 +73,7 @@ pub fn from_properties(root: &Properties, player: &Properties) -> Read {
             .and_then(|value| <&str>::try_from(value).ok())
             .filter(|url| !url.is_empty() && url.len() <= MAX_ART_URL_BYTES)
             .map(str::to_string),
+        video: metadata.get("xesam:url").and_then(|value| <&str>::try_from(value).ok()).and_then(VideoId::in_url),
         track_id: metadata.get("mpris:trackid").and_then(track_id),
         length_us: metadata.get("mpris:length").and_then(integer).unwrap_or(0).max(0),
         position_us: player.get("Position").and_then(integer).unwrap_or(0).max(0),
@@ -101,7 +104,7 @@ fn texts(value: &OwnedVariant) -> Vec<String> {
     vec![cut(&items.join(", "))]
 }
 
-fn cut(text: &str) -> String {
+pub fn cut(text: &str) -> String {
     text.chars().take(MAX_TEXT_CHARS).collect()
 }
 

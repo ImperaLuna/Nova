@@ -20,6 +20,10 @@ fn zen_from_a_terminal(_: &Path, pid: Option<u32>) -> Vec<String> {
     }
 }
 
+fn offline(_: &VideoId) -> Result<Video, String> {
+    Err("no network in tests".into())
+}
+
 const WAIT: Duration = Duration::from_secs(4 * CALL_TIMEOUT.as_secs());
 const SPOTIFY: &str = "org.mpris.MediaPlayer2.spotify";
 const FIREFOX: &str = "org.mpris.MediaPlayer2.firefox.instance_1_42";
@@ -34,6 +38,11 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn media_looking_up(&self, look_up: LookUp) -> Arc<Media> {
+        let sources = Sources { look_up, ..self.sources() };
+        Media::start(sources, AppIndex::of(None, &self.logger), Arc::clone(&self.hub), Arc::clone(&self.logger))
+    }
+
     fn new(name: &str) -> Self {
         let dir = TempDir::new(&format!("media-{name}"));
         let bus = TestBus::start(&dir.join("bus"));
@@ -52,7 +61,13 @@ impl Fixture {
 
     fn sources(&self) -> Sources {
         let bus = Bus::Address(self.bus.address.clone());
-        Sources { bus, covers: self.dir.join("media"), proc: self.dir.join("proc"), process_names: no_names }
+        Sources {
+            bus,
+            covers: self.dir.join("media"),
+            proc: self.dir.join("proc"),
+            process_names: no_names,
+            look_up: Arc::new(offline),
+        }
     }
 
     fn next(&self) -> Value {
@@ -79,6 +94,7 @@ struct Track {
     title: String,
     artists: Vec<String>,
     art_url: Option<String>,
+    url: Option<String>,
     length_us: i64,
     position_us: i64,
     can_seek: bool,
@@ -93,6 +109,7 @@ impl Track {
             title: title.into(),
             artists: vec!["Nujabes".into(), "Shing02".into()],
             art_url: None,
+            url: None,
             length_us: 100_000_000,
             position_us: 5_000_000,
             can_seek: true,
@@ -187,6 +204,9 @@ impl Controls {
         ]);
         if let Some(url) = &track.art_url {
             metadata.insert("mpris:artUrl".into(), value(url.as_str().into()));
+        }
+        if let Some(url) = &track.url {
+            metadata.insert("xesam:url".into(), value(url.as_str().into()));
         }
         metadata
     }
@@ -503,4 +523,108 @@ fn players_already_there_are_found_at_start() {
     let media = fixture.media();
     wait_until(WAIT, "the player to be read", || media.window_ids(SPOTIFY).is_ok());
     fixture.until(|event| event["shown"] == SPOTIFY);
+}
+
+const THEO: &str = "https://www.youtube.com/watch?v=5pQO2pXevQs";
+const ANOTHER_VIDEO: &str = "https://www.youtube.com/watch?v=qZ7OjpjGVGs";
+const THEO_ANSWER: &[u8] = include_bytes!("recorded/youtube-oembed.json");
+
+fn image(fixture: &Fixture, name: &str) -> (String, String) {
+    let path = fixture.dir.join(name);
+    std::fs::write(&path, b"png").unwrap();
+    (path.display().to_string(), format!("file://{}", path.display()))
+}
+
+fn video_tab(url: &str, title: &str, channel: &str, art_url: &str) -> Track {
+    Track {
+        artists: vec![channel.into()],
+        art_url: Some(art_url.into()),
+        url: Some(url.into()),
+        desktop_entry: "firefox",
+        ..Track::playing(title)
+    }
+}
+
+fn answers_with_cover(cover_url: String) -> LookUp {
+    Arc::new(move |id| Ok(Video { cover_url: cover_url.clone(), ..youtube::video(id, THEO_ANSWER)? }))
+}
+
+#[test]
+fn a_video_shows_what_its_address_says_over_another_videos_title() {
+    let fixture = Fixture::new("video-wrong");
+    let (theirs, theirs_url) = image(&fixture, "zona-it.png");
+    let (right, right_url) = image(&fixture, "theo.png");
+    let _media = fixture.media_looking_up(answers_with_cover(right_url));
+    let firefox = fixture.play(FIREFOX, video_tab(THEO, "Oamenii care AU VÂNDUT lumea!", "Zona IT", &theirs_url));
+    let event = fixture.until(|event| player(event, FIREFOX)["title"] == "I made a new thing");
+    let shown = player(&event, FIREFOX);
+    assert_eq!(shown["artist"], "Theo - t3․gg");
+    assert_eq!(shown["cover"], json!(right));
+    assert_eq!(shown["length_us"], 100_000_000);
+
+    firefox.change(|track| track.url = Some("https://www.youtube.com/results?search_query=linux".into()));
+    let event = fixture.until(|event| player(event, FIREFOX)["artist"] == "Zona IT");
+    assert_eq!(player(&event, FIREFOX)["cover"], json!(theirs), "no video in the address, so the player's own");
+}
+
+#[test]
+fn a_video_with_the_right_title_keeps_the_players_own_values() {
+    let fixture = Fixture::new("video-right");
+    let (own, own_url) = image(&fixture, "own.png");
+    let (_, other_url) = image(&fixture, "other.png");
+    let media = fixture.media_looking_up(answers_with_cover(other_url));
+    let _firefox = fixture.play(FIREFOX, video_tab(THEO, "I made a new thing", "Theo", &own_url));
+    wait_until(WAIT, "the lookup", || lock(&media.shared.state).players.iter().any(|player| player.video.is_some()));
+    let now = media.shared.event(&lock(&media.shared.state));
+    assert_eq!(now.players[0].artist, "Theo");
+    assert_eq!(now.players[0].cover.as_deref(), Some(own.as_str()));
+}
+
+#[test]
+fn a_video_is_looked_up_once_and_a_failed_lookup_changes_nothing() {
+    let fixture = Fixture::new("video-failed");
+    let asked = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&asked);
+    let media = fixture.media_looking_up(Arc::new(move |id| {
+        *lock(&counted) += 1;
+        offline(id)
+    }));
+    let (_, art_url) = image(&fixture, "own.png");
+    let firefox = fixture.play(FIREFOX, video_tab(THEO, "An ad", "A shop", &art_url));
+    fixture.until(|event| player(event, FIREFOX)["title"] == "An ad");
+    wait_until(WAIT, "the lookup", || *lock(&asked) == 1);
+    firefox.change(|track| track.status = "Paused");
+    let event = fixture.until(|event| player(event, FIREFOX)["status"] == "paused");
+    assert_eq!(player(&event, FIREFOX)["title"], "An ad");
+    assert_eq!(*lock(&asked), 1);
+    drop(media);
+}
+
+#[test]
+fn an_answer_that_comes_after_the_player_moved_on_is_dropped() {
+    let fixture = Fixture::new("video-late");
+    let (answer, answers) = std::sync::mpsc::channel::<()>();
+    let answers = Mutex::new(answers);
+    let theo = VideoId::in_url(THEO).unwrap();
+    let asked = theo.clone();
+    let media = fixture.media_looking_up(Arc::new(move |id| {
+        if *id != asked {
+            return offline(id);
+        }
+        lock(&answers).recv_timeout(WAIT).map_err(|e| e.to_string())?;
+        youtube::video(id, THEO_ANSWER)
+    }));
+    let (_, art_url) = image(&fixture, "own.png");
+    let firefox = fixture.play(FIREFOX, video_tab(THEO, "An ad", "A shop", &art_url));
+    fixture.until(|event| player(event, FIREFOX)["title"] == "An ad");
+    firefox.change(|track| {
+        track.url = Some(ANOTHER_VIDEO.into());
+        track.title = "Another video".into();
+    });
+    fixture.until(|event| player(event, FIREFOX)["title"] == "Another video");
+    answer.send(()).unwrap();
+    wait_until(WAIT, "the late answer", || media.shared.videos.known(&theo).is_some());
+    firefox.change(|track| track.status = "Paused");
+    let event = fixture.until(|event| player(event, FIREFOX)["status"] == "paused");
+    assert_eq!(player(&event, FIREFOX)["title"], "Another video");
 }
