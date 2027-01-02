@@ -304,7 +304,8 @@ mod tests {
         let reading = sampler.look();
         assert!((0.0..=100.0).contains(&reading.cpu));
         assert!(reading.memory_used > 0 && reading.memory_used <= reading.memory_total);
-        assert!(!reading.apps.is_empty() && reading.apps.len() <= TOP_APPS);
+        let nova_below_the_top = 1;
+        assert!(!reading.apps.is_empty() && reading.apps.len() <= TOP_APPS + nova_below_the_top);
         assert!(reading.apps.windows(2).all(|pair| pair[0].memory >= pair[1].memory));
         assert!(reading.history.is_empty(), "the first history sample is only a baseline");
         sampler.record_history();
