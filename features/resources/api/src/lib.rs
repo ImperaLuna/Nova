@@ -1,5 +1,5 @@
 //! The resources feature's messages: what the machine is busy with (CPU,
-//! memory, GPU, the CPU's temperature and the apps using the most memory),
+//! memory, the graphics card, temperatures and the apps using the most memory),
 //! for the quick settings resources card and page.
 //!
 //! A client sends a [`Command`] (`watch_resources`, `end_app`); while some
@@ -54,6 +54,13 @@ pub struct Resources {
     /// Share of the GPU in use, 0 to 100, when the driver reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu: Option<f32>,
+    /// The graphics card's temperature in °C, when the driver reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_temperature: Option<f32>,
+    /// The graphics card's memory, when the driver reports it. Every GPU
+    /// reading comes from the same card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram: Option<Vram>,
     /// The CPU's temperature in °C, when a sensor reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
@@ -65,6 +72,14 @@ pub struct Resources {
     /// The apps using the most memory, most first. An app is every process
     /// running the same program.
     pub apps: Vec<AppUsage>,
+}
+
+/// A graphics card's memory, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Vram {
+    pub used: u64,
+    pub total: u64,
 }
 
 /// Seconds between two of [`Resources::history`]'s samples.
@@ -109,6 +124,8 @@ mod tests {
             memory_used: 10_093_173_760,
             memory_total: 34_359_738_368,
             gpu: Some(18.0),
+            gpu_temperature: Some(43.0),
+            vram: Some(Vram { used: 3_850_371_072, total: 8_585_740_288 }),
             temperature: None,
             history: vec![ResourceSample { cpu: 21.0, memory: 29.0 }, ResourceSample { cpu: 23.5, memory: 29.4 }],
             history_size: 36,
@@ -132,7 +149,7 @@ mod tests {
         }
         let resources = serde_json::to_value(resources()).unwrap();
         assert!(serde_json::from_value::<Resources>(resources.clone()).is_ok());
-        for pointer in ["", "/history/0", "/apps/0"] {
+        for pointer in ["", "/vram", "/history/0", "/apps/0"] {
             assert!(serde_json::from_value::<Resources>(with_extra(resources.clone(), pointer)).is_err(), "{pointer}");
         }
     }

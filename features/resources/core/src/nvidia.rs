@@ -1,4 +1,6 @@
-use std::ffi::{CString, c_char, c_int, c_uint, c_void};
+use crate::gpu::GpuReading;
+use nova_resources_api::Vram;
+use std::ffi::{CStr, CString, c_int, c_uint, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -7,6 +9,7 @@ use std::path::{Path, PathBuf};
 const LIBRARY: &str = "libnvidia-ml.so.1";
 const NIXOS_DRIVER_DIR: &str = "/run/opengl-driver/lib";
 const SUCCESS: c_int = 0;
+const TEMPERATURE_GPU: c_uint = 0;
 
 pub fn library_paths() -> Vec<PathBuf> {
     vec![PathBuf::from(LIBRARY), Path::new(NIXOS_DRIVER_DIR).join(LIBRARY)]
@@ -21,14 +24,76 @@ struct Utilization {
     memory: c_uint,
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct Memory {
+    total: u64,
+    free: u64,
+    used: u64,
+}
+
+// The first version counts what the driver reserves as used, which nvidia-smi doesn't:
+// https://docs.nvidia.com/deploy/nvml-api/latest/api/structnvmlMemory__v2__t.html
+#[repr(C)]
+#[derive(Default)]
+struct MemoryV2 {
+    version: c_uint,
+    total: u64,
+    reserved: u64,
+    free: u64,
+    used: u64,
+}
+
+const MEMORY_V2: c_uint = size_of::<MemoryV2>() as c_uint | (2 << 24);
+
+type Start = unsafe extern "C" fn() -> c_int;
+type DeviceByIndex = unsafe extern "C" fn(c_uint, *mut Device) -> c_int;
+type GetUtilization = unsafe extern "C" fn(Device, *mut Utilization) -> c_int;
+type GetTemperature = unsafe extern "C" fn(Device, c_uint, *mut c_uint) -> c_int;
+type GetMemory = unsafe extern "C" fn(Device, *mut Memory) -> c_int;
+type GetMemoryV2 = unsafe extern "C" fn(Device, *mut MemoryV2) -> c_int;
+
+#[derive(Clone, Copy)]
+struct Calls {
+    init: Start,
+    shutdown: Start,
+    device_by_index: DeviceByIndex,
+    utilization: GetUtilization,
+    temperature: Option<GetTemperature>,
+    memory: Option<GetMemory>,
+    memory_v2: Option<GetMemoryV2>,
+}
+
+impl Calls {
+    fn find(handle: *mut c_void) -> Option<Self> {
+        // SAFETY: `handle` is open, and each type is NVML's documented signature for the name (nvml.h).
+        unsafe {
+            Some(Self {
+                init: symbol(handle, c"nvmlInit_v2")?,
+                shutdown: symbol(handle, c"nvmlShutdown")?,
+                device_by_index: symbol(handle, c"nvmlDeviceGetHandleByIndex_v2")?,
+                utilization: symbol(handle, c"nvmlDeviceGetUtilizationRates")?,
+                temperature: symbol(handle, c"nvmlDeviceGetTemperature"),
+                memory: symbol(handle, c"nvmlDeviceGetMemoryInfo"),
+                memory_v2: symbol(handle, c"nvmlDeviceGetMemoryInfo_v2"),
+            })
+        }
+    }
+}
+
+unsafe fn symbol<Call: Copy>(handle: *mut c_void, name: &CStr) -> Option<Call> {
+    const { assert!(size_of::<Call>() == size_of::<*mut c_void>()) };
+    // SAFETY: the caller's promise, and `name` ends in NUL.
+    let found = unsafe { libc::dlsym(handle, name.as_ptr()) };
+    // SAFETY: the caller's promise, and the sizes are equal.
+    (!found.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, Call>(&found) })
+}
+
 // Starting NVML loads libcuda (about 19 MB), so the library is loaded only while resources are watched:
 // https://linear.app/imperaluna/issue/IMP-151
 pub struct Library {
     handle: *mut c_void,
-    init: unsafe extern "C" fn() -> c_int,
-    shutdown: unsafe extern "C" fn() -> c_int,
-    device_by_index: unsafe extern "C" fn(c_uint, *mut Device) -> c_int,
-    utilization: unsafe extern "C" fn(Device, *mut Utilization) -> c_int,
+    calls: Calls,
 }
 
 impl Library {
@@ -44,50 +109,26 @@ impl Library {
         if handle.is_null() {
             return None;
         }
-        let symbol = |name: &[u8]| {
-            // SAFETY: `name` is NUL-terminated and `handle` is open.
-            let found = unsafe { libc::dlsym(handle, name.as_ptr().cast::<c_char>()) };
-            (!found.is_null()).then_some(found)
-        };
-        let found = (
-            symbol(b"nvmlInit_v2\0"),
-            symbol(b"nvmlShutdown\0"),
-            symbol(b"nvmlDeviceGetHandleByIndex_v2\0"),
-            symbol(b"nvmlDeviceGetUtilizationRates\0"),
-        );
-        let (Some(init), Some(shutdown), Some(device_by_index), Some(utilization)) = found else {
+        let Some(calls) = Calls::find(handle) else {
             // SAFETY: opened above, and nothing from it is kept.
             unsafe { libc::dlclose(handle) };
             return None;
         };
-        // SAFETY: NVML's documented signatures for these names (nvml.h).
-        unsafe {
-            Some(Self {
-                handle,
-                init: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> c_int>(init),
-                shutdown: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> c_int>(shutdown),
-                device_by_index: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(c_uint, *mut Device) -> c_int>(
-                    device_by_index,
-                ),
-                utilization: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device, *mut Utilization) -> c_int>(
-                    utilization,
-                ),
-            })
-        }
+        Some(Self { handle, calls })
     }
 
     pub fn start(self) -> Result<Nvml, String> {
         // SAFETY: no arguments; NVML counts starts and shutdowns.
-        let status = unsafe { (self.init)() };
+        let status = unsafe { (self.calls.init)() };
         if status != SUCCESS {
             return Err(format!("nvmlInit_v2 returned {status}"));
         }
         let mut device: Device = std::ptr::null_mut();
         // SAFETY: NVML is started and `device` is a valid out pointer.
-        let status = unsafe { (self.device_by_index)(0, &raw mut device) };
+        let status = unsafe { (self.calls.device_by_index)(0, &raw mut device) };
         if status != SUCCESS {
             // SAFETY: balances the start above.
-            unsafe { (self.shutdown)() };
+            unsafe { (self.calls.shutdown)() };
             return Err(format!("nvmlDeviceGetHandleByIndex_v2 returned {status}"));
         }
         Ok(Nvml { library: self, device })
@@ -113,18 +154,47 @@ unsafe impl Send for Nvml {}
 unsafe impl Send for Library {}
 
 impl Nvml {
-    pub fn busy(&self) -> Option<f32> {
+    pub fn read(&self) -> GpuReading {
+        GpuReading { busy: self.busy(), temperature: self.temperature(), vram: self.vram() }
+    }
+
+    fn busy(&self) -> Option<f32> {
         let mut utilization = Utilization::default();
         // SAFETY: a device from this started NVML, and a valid out pointer.
-        let status = unsafe { (self.library.utilization)(self.device, &raw mut utilization) };
+        let status = unsafe { (self.library.calls.utilization)(self.device, &raw mut utilization) };
         (status == SUCCESS && utilization.gpu <= 100).then_some(utilization.gpu as f32)
+    }
+
+    fn temperature(&self) -> Option<f32> {
+        let mut degrees: c_uint = 0;
+        // SAFETY: a device from this started NVML, and a valid out pointer.
+        let status = unsafe { (self.library.calls.temperature?)(self.device, TEMPERATURE_GPU, &raw mut degrees) };
+        (status == SUCCESS).then_some(degrees as f32)
+    }
+
+    fn vram(&self) -> Option<Vram> {
+        self.vram_v2().or_else(|| self.vram_v1())
+    }
+
+    fn vram_v2(&self) -> Option<Vram> {
+        let mut memory = MemoryV2 { version: MEMORY_V2, ..MemoryV2::default() };
+        // SAFETY: a device from this started NVML, and an out pointer to the struct its version names.
+        let status = unsafe { (self.library.calls.memory_v2?)(self.device, &raw mut memory) };
+        (status == SUCCESS).then_some(Vram { used: memory.used, total: memory.total })
+    }
+
+    fn vram_v1(&self) -> Option<Vram> {
+        let mut memory = Memory::default();
+        // SAFETY: a device from this started NVML, and a valid out pointer.
+        let status = unsafe { (self.library.calls.memory?)(self.device, &raw mut memory) };
+        (status == SUCCESS).then_some(Vram { used: memory.used, total: memory.total })
     }
 }
 
 impl Drop for Nvml {
     fn drop(&mut self) {
         // SAFETY: balances the start that made it, before `library` unloads.
-        unsafe { (self.library.shutdown)() };
+        unsafe { (self.library.calls.shutdown)() };
     }
 }
 
@@ -143,10 +213,12 @@ mod tests {
     fn reads_the_gpu_where_there_is_one() {
         let Some(library) = Library::open(&library_paths()) else { return };
         let nvml = library.start().unwrap();
-        let busy = nvml.busy().unwrap();
-        assert!((0.0..=100.0).contains(&busy));
+        let reading = nvml.read();
+        assert!(reading.busy.is_some_and(|busy| (0.0..=100.0).contains(&busy)));
+        assert!(reading.temperature.is_some_and(|degrees| (1.0..150.0).contains(&degrees)));
+        assert!(reading.vram.is_some_and(|vram| vram.used > 0 && vram.used < vram.total));
         drop(nvml);
         let library = Library::open(&library_paths()).unwrap();
-        assert!(library.start().unwrap().busy().is_some());
+        assert!(library.start().unwrap().read().busy.is_some());
     }
 }

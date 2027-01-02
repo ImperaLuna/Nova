@@ -1,16 +1,18 @@
 mod apps;
+mod gpu;
 mod nvidia;
 mod nvidia_smi;
 mod sensors;
 mod usage;
 
 use apps::Me;
+use gpu::{GpuReader, GpuReading, GpuSource};
 use nova_base::lock;
 use nova_hub::{ClientId, Hub};
 use nova_log::Logger;
 use nova_process::procfs;
 use nova_resources_api::{AppUsage, Event, RESOURCE_HISTORY_INTERVAL_SECS, ResourceSample, Resources as Reading};
-use sensors::{GpuBusy, Temperature};
+use sensors::Temperature;
 use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
@@ -41,25 +43,6 @@ impl Sources {
             sys_root: "/sys".into(),
             nvml: nvidia::library_paths(),
             path_var: path_var.into(),
-        }
-    }
-}
-
-enum NvidiaSource {
-    Nvml(Vec<PathBuf>),
-    Smi(PathBuf),
-}
-
-enum NvidiaReader {
-    Nvml(nvidia::Nvml),
-    Smi(nvidia_smi::NvidiaSmi),
-}
-
-impl NvidiaReader {
-    fn busy(&self) -> Option<f32> {
-        match self {
-            Self::Nvml(nvml) => nvml.busy(),
-            Self::Smi(smi) => smi.latest(),
         }
     }
 }
@@ -150,47 +133,33 @@ impl Resources {
 struct Sampler {
     sources: Sources,
     temperature: Option<Temperature>,
-    gpu_busy: Option<GpuBusy>,
-    nvidia_source: Option<NvidiaSource>,
+    gpu_source: Option<GpuSource>,
     logger: Arc<Logger>,
     history: VecDeque<ResourceSample>,
     history_cpu: Option<CpuTimes>,
     look_cpu: Option<CpuTimes>,
     process_ticks: ProcessTicks,
-    nvidia: Option<NvidiaReader>,
+    gpu: Option<GpuReader>,
 }
 
 impl Sampler {
     fn new(sources: Sources, logger: &Arc<Logger>) -> Self {
         let temperature = sensors::Temperature::find(&sources.sys_root);
-        let gpu_busy = sensors::GpuBusy::find(&sources.sys_root);
-        let nvidia_source = gpu_busy
-            .is_none()
-            .then(|| {
-                nvidia::Library::open(&sources.nvml)
-                    .map(|_| NvidiaSource::Nvml(sources.nvml.clone()))
-                    .or_else(|| nvidia_smi::find(&sources.path_var).map(NvidiaSource::Smi))
-            })
-            .flatten();
-        let gpu = match (&gpu_busy, &nvidia_source) {
-            (Some(_), _) => "from the driver",
-            (None, Some(NvidiaSource::Nvml(_))) => "from NVML",
-            (None, Some(NvidiaSource::Smi(_))) => "from nvidia-smi",
-            (None, None) => "not reported",
-        };
+        let gpu_source = GpuSource::find(&sources);
+        let gpu =
+            gpu_source.as_ref().map_or_else(|| "not reported".to_owned(), |source| format!("from {}", source.name()));
         let temperature_found = if temperature.is_some() { "found" } else { "not found" };
-        logger.info(LOG_SOURCE, &format!("GPU use {gpu}; CPU temperature sensor {temperature_found}"));
+        logger.info(LOG_SOURCE, &format!("GPU readings {gpu}; CPU temperature sensor {temperature_found}"));
         Self {
             sources,
             temperature,
-            gpu_busy,
-            nvidia_source,
+            gpu_source,
             logger: Arc::clone(logger),
             history: VecDeque::new(),
             history_cpu: None,
             look_cpu: None,
             process_ticks: ProcessTicks::default(),
-            nvidia: None,
+            gpu: None,
         }
     }
 
@@ -220,25 +189,18 @@ impl Sampler {
     fn begin_watching(&mut self) {
         self.look_cpu = CpuTimes::read(&self.sources.proc_root);
         self.process_ticks.since_last(&usage::processes(&self.sources.proc_root));
-        self.nvidia = match &self.nvidia_source {
-            Some(NvidiaSource::Nvml(paths)) => nvidia::Library::open(paths)
-                .ok_or_else(|| "it didn't load again".to_string())
-                .and_then(nvidia::Library::start)
-                .map(NvidiaReader::Nvml)
-                .map_err(|e| self.logger.warn(LOG_SOURCE, &format!("couldn't start NVML: {e}")))
-                .ok(),
-            Some(NvidiaSource::Smi(binary)) => {
-                nvidia_smi::NvidiaSmi::start(binary, &self.sources.path_var, LIVE_INTERVAL)
-                    .map(NvidiaReader::Smi)
-                    .map_err(|e| self.logger.warn(LOG_SOURCE, &format!("couldn't run {}: {e}", binary.display())))
-                    .ok()
-            }
-            None => None,
-        };
+        self.gpu = self.gpu_source.as_ref().and_then(|source| {
+            source
+                .open()
+                .map_err(|e| {
+                    self.logger.warn(LOG_SOURCE, &format!("couldn't read the GPU from {}: {e}", source.name()))
+                })
+                .ok()
+        });
     }
 
     fn end_watching(&mut self) {
-        self.nvidia = None;
+        self.gpu = None;
     }
 
     fn look(&mut self) -> Reading {
@@ -253,11 +215,14 @@ impl Sampler {
         };
         self.look_cpu = cpu_now;
         let (memory_used, memory_total) = usage::read_memory(&self.sources.proc_root).unwrap_or((0, 0));
+        let gpu = self.gpu.as_ref().map_or_else(GpuReading::default, GpuReader::read);
         Reading {
             cpu,
             memory_used,
             memory_total,
-            gpu: self.gpu_busy.as_ref().and_then(GpuBusy::read).or_else(|| self.nvidia.as_ref()?.busy()),
+            gpu: gpu.busy,
+            gpu_temperature: gpu.temperature,
+            vram: gpu.vram,
             temperature: self.temperature.as_ref().and_then(Temperature::read),
             history: self.history.iter().copied().collect(),
             history_size: Self::history_len(),

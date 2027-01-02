@@ -92,12 +92,14 @@ pub(super) fn host() -> Host {
 }
 
 pub(super) fn resources() -> nova_resources_api::Resources {
-    use nova_resources_api::{AppUsage, ResourceSample, Resources};
+    use nova_resources_api::{AppUsage, ResourceSample, Resources, Vram};
     Resources {
         cpu: 23.5,
         memory_used: 10_093_173_760,
         memory_total: 34_359_738_368,
         gpu: Some(18.0),
+        gpu_temperature: Some(43.0),
+        vram: Some(Vram { used: 3_850_371_072, total: 8_585_740_288 }),
         temperature: None,
         history: vec![ResourceSample { cpu: 21.0, memory: 29.0 }, ResourceSample { cpu: 23.5, memory: 29.4 }],
         history_size: 36,

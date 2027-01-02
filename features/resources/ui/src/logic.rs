@@ -71,6 +71,8 @@ mod tests {
             memory_used: 8 << 30,
             memory_total: 32 << 30,
             gpu: None,
+            gpu_temperature: None,
+            vram: None,
             temperature: Some(54.4),
             history: Vec::new(),
             history_size: 36,
